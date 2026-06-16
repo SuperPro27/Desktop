@@ -190,7 +190,7 @@ public sealed class FenceViewModel : INotifyPropertyChanged
             Id = Guid.NewGuid().ToString("N"),
             Kind = Directory.Exists(path) ? "folder" : "file",
             Path = path,
-            DisplayName = Path.GetFileName(path)
+            DisplayName = DesktopItemNames.FromPath(path)
         };
 
         _config.Items.Add(item);

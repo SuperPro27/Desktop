@@ -31,6 +31,19 @@ public sealed class FenceViewModelTests
     }
 
     [Fact]
+    public void AddItem_HidesLnkSuffixFromDisplayName()
+    {
+        var config = new FenceConfig();
+        var vm = new FenceViewModel(config);
+        var path = Path.Combine(Path.GetTempPath(), "Fork.lnk");
+
+        vm.AddItem(path);
+
+        Assert.Equal("Fork", config.Items[0].DisplayName);
+        Assert.Equal("Fork", vm.Items[0].DisplayName);
+    }
+
+    [Fact]
     public void SetIconSize_UpdatesBackingConfigAndIconPixels()
     {
         var config = new FenceConfig();
