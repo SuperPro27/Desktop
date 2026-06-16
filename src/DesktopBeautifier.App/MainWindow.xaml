@@ -34,7 +34,8 @@
             Drop="OnDesktopSurfaceDrop">
         <ItemsControl Canvas.Left="28"
                       Canvas.Top="28"
-                      Width="{Binding ActualWidth, ElementName=DesktopSurface}"
+                      Padding="0,0,28,0"
+                      Width="{Binding ActualWidth, ElementName=DesktopSurface, Converter={StaticResource SubtractConverter}, ConverterParameter=56}"
                       ItemsSource="{Binding DesktopItems}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>

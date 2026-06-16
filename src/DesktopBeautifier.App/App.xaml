@@ -7,5 +7,6 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
         <converters:PathIconConverter x:Key="PathIconConverter" />
+        <converters:SubtractConverter x:Key="SubtractConverter" />
     </Application.Resources>
 </Application>
