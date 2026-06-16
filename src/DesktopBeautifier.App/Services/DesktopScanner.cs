@@ -1,0 +1,38 @@
+using System.IO;
+using DesktopBeautifier.Models;
+
+namespace DesktopBeautifier.Services;
+
+public sealed class DesktopScanner
+{
+    private readonly IReadOnlyList<string> _directories;
+
+    public DesktopScanner(IReadOnlyList<string> directories)
+    {
+        _directories = directories;
+    }
+
+    public static DesktopScanner CreateDefault()
+    {
+        var userDesktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var publicDesktop = Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory);
+        return new DesktopScanner([userDesktop, publicDesktop]);
+    }
+
+    public IEnumerable<FenceItemConfig> Scan()
+    {
+        foreach (var directory in _directories.Where(Directory.Exists).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var path in Directory.EnumerateFileSystemEntries(directory))
+            {
+                yield return new FenceItemConfig
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Kind = Directory.Exists(path) ? "folder" : "file",
+                    Path = path,
+                    DisplayName = Path.GetFileName(path)
+                };
+            }
+        }
+    }
+}
