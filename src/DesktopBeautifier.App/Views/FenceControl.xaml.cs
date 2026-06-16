@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using DesktopBeautifier.App;
 using DesktopBeautifier.Models;
@@ -8,7 +9,7 @@ using DesktopBeautifier.ViewModels;
 
 namespace DesktopBeautifier.Views;
 
-public partial class FenceControl : UserControl
+public partial class FenceControl : System.Windows.Controls.UserControl
 {
     private readonly FileLauncher _launcher = new();
 
@@ -29,7 +30,7 @@ public partial class FenceControl : UserControl
         var originalY = fence.Y;
         CaptureMouse();
 
-        MouseEventHandler? move = null;
+        System.Windows.Input.MouseEventHandler? move = null;
         MouseButtonEventHandler? up = null;
 
         move = (_, args) =>
@@ -61,14 +62,14 @@ public partial class FenceControl : UserControl
         }
     }
 
-    private void OnDrop(object sender, DragEventArgs e)
+    private void OnDrop(object sender, System.Windows.DragEventArgs e)
     {
         if (DataContext is not FenceViewModel fence)
         {
             return;
         }
 
-        if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths)
+        if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is not string[] paths)
         {
             return;
         }
@@ -86,6 +87,16 @@ public partial class FenceControl : UserControl
         if ((sender as FrameworkElement)?.DataContext is FenceItemConfig item)
         {
             _launcher.Open(item.Path);
+        }
+    }
+
+    private void OnResizeDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence)
+        {
+            fence.Width += e.HorizontalChange;
+            fence.Height += e.VerticalChange;
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
         }
     }
 }
