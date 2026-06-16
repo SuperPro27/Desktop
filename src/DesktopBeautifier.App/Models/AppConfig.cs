@@ -1,0 +1,23 @@
+namespace DesktopBeautifier.Models;
+
+public sealed class AppConfig
+{
+    public int Version { get; set; } = 1;
+    public ThemeConfig Theme { get; set; } = new();
+    public List<FenceConfig> Fences { get; set; } = [];
+
+    public static AppConfig CreateDefault()
+    {
+        return new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "default",
+                    Title = "默认分区"
+                }
+            ]
+        };
+    }
+}

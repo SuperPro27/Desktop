@@ -1,0 +1,46 @@
+using DesktopBeautifier.Models;
+using DesktopBeautifier.Services;
+
+namespace DesktopBeautifier.Tests;
+
+public sealed class ConfigStoreTests
+{
+    [Fact]
+    public async Task LoadAsync_WhenFileMissing_CreatesDefaultConfig()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var store = new ConfigStore(Path.Combine(directory, "config.json"));
+
+        var config = await store.LoadAsync();
+
+        Assert.Equal(1, config.Version);
+        Assert.Single(config.Fences);
+        Assert.Equal("默认分区", config.Fences[0].Title);
+        Assert.True(File.Exists(Path.Combine(directory, "config.json")));
+    }
+
+    [Fact]
+    public async Task SaveAsync_ThenLoadAsync_RestoresFenceLayout()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        config.Fences[0].X = 128;
+        config.Fences[0].Y = 96;
+        config.Fences[0].Items.Add(new FenceItemConfig
+        {
+            Id = "item-1",
+            Kind = "file",
+            Path = "C:/Temp/readme.txt",
+            DisplayName = "readme.txt"
+        });
+
+        await store.SaveAsync(config);
+        var restored = await store.LoadAsync();
+
+        Assert.Equal(128, restored.Fences[0].X);
+        Assert.Equal(96, restored.Fences[0].Y);
+        Assert.Equal("readme.txt", restored.Fences[0].Items[0].DisplayName);
+    }
+}
