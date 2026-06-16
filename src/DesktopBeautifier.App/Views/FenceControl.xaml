@@ -51,11 +51,17 @@
                                     Background="#22000000"
                                     MouseLeftButtonUp="OnItemMouseLeftButtonUp">
                                 <StackPanel>
-                                    <Border Width="34"
-                                            Height="34"
+                                    <Border Width="48"
+                                            Height="48"
                                             CornerRadius="7"
-                                            Background="#DDE9F1F4"
-                                            HorizontalAlignment="Center" />
+                                            Background="#22000000"
+                                            HorizontalAlignment="Center">
+                                        <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
+                                               Width="42"
+                                               Height="42"
+                                               Stretch="Uniform"
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
+                                    </Border>
                                     <TextBlock Text="{Binding DisplayName}"
                                                Foreground="White"
                                                FontSize="11"
