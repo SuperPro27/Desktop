@@ -129,7 +129,7 @@ public sealed class FenceViewModelTests
         vm.SetIconSize("large");
 
         Assert.Equal("large", config.IconSize);
-        Assert.Equal(56, vm.IconPixels);
+        Assert.Equal(64, vm.IconPixels);
     }
 
     [Fact]

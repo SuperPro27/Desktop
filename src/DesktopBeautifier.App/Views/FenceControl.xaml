@@ -3,15 +3,55 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:primitives="clr-namespace:System.Windows.Controls.Primitives;assembly=PresentationFramework"
              AllowDrop="True"
-             Drop="OnDrop">
+             Drop="OnDrop"
+             SnapsToDevicePixels="True"
+             UseLayoutRounding="True">
+    <UserControl.Resources>
+        <Style x:Key="ChromeButtonStyle" TargetType="Button">
+            <Setter Property="Width" Value="24" />
+            <Setter Property="Height" Value="22" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Foreground" Value="#D8FFFFFF" />
+            <Setter Property="Background" Value="#10FFFFFF" />
+            <Setter Property="BorderBrush" Value="#22FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="15" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#22FFFFFF" />
+                    <Setter Property="BorderBrush" Value="#44FFFFFF" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#33FFFFFF" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
     <Border Width="{Binding Width}"
             MinWidth="220"
             Height="{Binding Height}"
             MinHeight="120"
-            CornerRadius="10"
-            BorderBrush="#44FFFFFF"
+            CornerRadius="7"
+            BorderBrush="#36FFFFFF"
             BorderThickness="1"
-            Background="#B820252A">
+            Background="#7C171B20"
+            SnapsToDevicePixels="True">
         <Border.ContextMenu>
             <ContextMenu Opened="OnFenceContextMenuOpened">
                 <MenuItem Header="重命名" Click="OnRenameFenceClick" />
@@ -66,88 +106,112 @@
         </Border.ContextMenu>
 
         <Grid>
-            <DockPanel>
-                <Border DockPanel.Dock="Top"
-                        Height="34"
-                        Background="#33101010"
-                        MouseLeftButtonDown="OnTitleMouseLeftButtonDown">
-                    <Grid>
-                        <TextBlock Text="{Binding Title}"
-                                   Margin="12,0,48,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="#F2FFFFFF"
-                                   FontWeight="SemiBold" />
-                        <Button Content="-"
-                                Width="28"
-                                Height="24"
-                                HorizontalAlignment="Right"
-                                Margin="0,5,8,5"
-                                Click="OnToggleCollapsed" />
-                    </Grid>
-                </Border>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="30" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
 
-                <ScrollViewer Visibility="{Binding Collapsed, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled">
-                    <ItemsControl ItemsSource="{Binding Items}">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <WrapPanel />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Width="{Binding DataContext.ItemWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                        Margin="8"
-                                        Padding="6"
-                                        CornerRadius="8"
-                                        Background="#22000000"
-                                        AllowDrop="True"
-                                        DragOver="OnItemDragOver"
-                                        Drop="OnItemDrop"
-                                        PreviewMouseLeftButtonDown="OnItemMouseLeftButtonDown"
-                                        MouseMove="OnItemMouseMove"
-                                        MouseLeftButtonUp="OnItemMouseLeftButtonUp"
-                                        PreviewMouseRightButtonDown="OnItemMouseRightButtonDown">
-                                    <StackPanel>
-                                        <Border Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                CornerRadius="7"
-                                                Background="#22000000"
-                                                HorizontalAlignment="Center">
-                                            <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
-                                                   Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                   Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                                   Stretch="Uniform"
-                                                   RenderOptions.BitmapScalingMode="HighQuality" />
-                                        </Border>
-                                        <TextBlock Text="{Binding DisplayName}"
-                                                   Visibility="{Binding DataContext.ShowLabels, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                                   Foreground="White"
-                                                   FontSize="11"
-                                                   TextAlignment="Center"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   Margin="0,6,0,0" />
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                </ScrollViewer>
-            </DockPanel>
-            <primitives:Thumb Width="16"
-                              Height="16"
+            <Border Grid.Row="0"
+                    Background="#15101010"
+                    BorderBrush="#18FFFFFF"
+                    BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="OnTitleMouseLeftButtonDown">
+                <Grid>
+                    <TextBlock Text="{Binding Title}"
+                               Margin="10,0,40,0"
+                               VerticalAlignment="Center"
+                               Foreground="#F5FFFFFF"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               TextOptions.TextFormattingMode="Display"
+                               TextOptions.TextRenderingMode="ClearType" />
+                    <Button Content="-"
+                            Style="{StaticResource ChromeButtonStyle}"
+                            HorizontalAlignment="Right"
+                            Margin="0,4,7,4"
+                            Click="OnToggleCollapsed" />
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1"
+                          Visibility="{Binding Collapsed, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                          Padding="7,7,5,5"
+                          VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Width="{Binding DataContext.ItemWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                    MinHeight="76"
+                                    Margin="4"
+                                    Padding="4"
+                                    CornerRadius="5"
+                                    Background="Transparent"
+                                    AllowDrop="True"
+                                    DragOver="OnItemDragOver"
+                                    Drop="OnItemDrop"
+                                    PreviewMouseLeftButtonDown="OnItemMouseLeftButtonDown"
+                                    MouseMove="OnItemMouseMove"
+                                    MouseLeftButtonUp="OnItemMouseLeftButtonUp"
+                                    PreviewMouseRightButtonDown="OnItemMouseRightButtonDown"
+                                    SnapsToDevicePixels="True">
+                                <Border.Style>
+                                    <Style TargetType="Border">
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Background" Value="#24FFFFFF" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Border.Style>
+                                <StackPanel>
+                                    <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
+                                           Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                           Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                           HorizontalAlignment="Center"
+                                           Stretch="Uniform"
+                                           SnapsToDevicePixels="True"
+                                           RenderOptions.BitmapScalingMode="HighQuality" />
+                                    <TextBlock Text="{Binding DisplayName}"
+                                               Visibility="{Binding DataContext.ShowLabels, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                               Foreground="#FFFFFFFF"
+                                               FontSize="11"
+                                               TextAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"
+                                               TextWrapping="Wrap"
+                                               MaxHeight="32"
+                                               LineHeight="13"
+                                               Margin="0,5,0,0"
+                                               TextOptions.TextFormattingMode="Display"
+                                               TextOptions.TextRenderingMode="ClearType" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <primitives:Thumb Grid.RowSpan="2"
+                              Width="13"
+                              Height="13"
                               HorizontalAlignment="Right"
                               VerticalAlignment="Bottom"
                               Cursor="SizeNWSE"
                               DragDelta="OnResizeDragDelta">
                 <primitives:Thumb.Template>
                     <ControlTemplate>
-                        <Border Width="16"
-                                Height="16"
-                                Background="#44FFFFFF"
+                        <Border Width="13"
+                                Height="13"
+                                Background="#35FFFFFF"
                                 CornerRadius="2"
-                                Margin="0,0,3,3" />
+                                Margin="0,0,3,3"
+                                Opacity="0.55" />
                     </ControlTemplate>
                 </primitives:Thumb.Template>
             </primitives:Thumb>

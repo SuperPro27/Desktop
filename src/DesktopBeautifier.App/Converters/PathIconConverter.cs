@@ -40,7 +40,7 @@ public sealed class PathIconConverter : IValueConverter
         var source = Imaging.CreateBitmapSourceFromHIcon(
             icon.Handle,
             System.Windows.Int32Rect.Empty,
-            BitmapSizeOptions.FromWidthAndHeight(48, 48));
+            BitmapSizeOptions.FromWidthAndHeight(128, 128));
         source.Freeze();
         return source;
     }

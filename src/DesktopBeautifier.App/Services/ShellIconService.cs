@@ -9,11 +9,21 @@ public sealed class ShellIconService
 {
     private const uint ShgfiIcon = 0x000000100;
     private const uint ShgfiLargeIcon = 0x000000000;
+    private const uint ShgfiSysIconIndex = 0x000004000;
     private const uint ShgfiUseFileAttributes = 0x000000010;
     private const uint FileAttributeNormal = 0x00000080;
     private const uint FileAttributeDirectory = 0x00000010;
+    private const int ShilLarge = 0x0;
+    private const int ShilExtraLarge = 0x2;
+    private const int ShilJumbo = 0x4;
+    private const int IldTransparent = 0x00000001;
 
     public Icon? TryExtractIcon(string path)
+    {
+        return TryExtractIcon(path, 64);
+    }
+
+    public Icon? TryExtractIcon(string path, int desiredPixels)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -21,6 +31,12 @@ public sealed class ShellIconService
         }
 
         var iconSourcePath = ResolveIconSourcePath(path);
+        var imageListIcon = TryExtractFromSystemImageList(iconSourcePath, desiredPixels);
+        if (imageListIcon is not null)
+        {
+            return imageListIcon;
+        }
+
         var attributes = Directory.Exists(iconSourcePath) ? FileAttributeDirectory : FileAttributeNormal;
         var flags = ShgfiIcon | ShgfiLargeIcon;
         if (!File.Exists(iconSourcePath) && !Directory.Exists(iconSourcePath))
@@ -43,6 +59,54 @@ public sealed class ShellIconService
         finally
         {
             DestroyIcon(info.IconHandle);
+        }
+    }
+
+    private static Icon? TryExtractFromSystemImageList(string path, int desiredPixels)
+    {
+        var attributes = Directory.Exists(path) ? FileAttributeDirectory : FileAttributeNormal;
+        var flags = ShgfiSysIconIndex;
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            flags |= ShgfiUseFileAttributes;
+        }
+
+        var info = new ShFileInfo();
+        var result = SHGetFileInfo(path, attributes, ref info, (uint)Marshal.SizeOf<ShFileInfo>(), flags);
+        if (result == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        var imageListId = desiredPixels >= 64 ? ShilJumbo : desiredPixels >= 48 ? ShilExtraLarge : ShilLarge;
+        var imageListGuid = typeof(IImageList).GUID;
+        var hr = SHGetImageList(imageListId, ref imageListGuid, out var imageList);
+        if (hr != 0 || imageList is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            imageList.GetIcon(info.IconIndex, IldTransparent, out var iconHandle);
+            if (iconHandle == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            try
+            {
+                using var icon = Icon.FromHandle(iconHandle);
+                return (Icon)icon.Clone();
+            }
+            finally
+            {
+                DestroyIcon(iconHandle);
+            }
+        }
+        finally
+        {
+            Marshal.ReleaseComObject(imageList);
         }
     }
 
@@ -96,6 +160,12 @@ public sealed class ShellIconService
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr iconHandle);
 
+    [DllImport("shell32.dll", EntryPoint = "#727")]
+    private static extern int SHGetImageList(
+        int imageList,
+        ref Guid riid,
+        [MarshalAs(UnmanagedType.Interface)] out IImageList? ppv);
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShFileInfo
     {
@@ -108,6 +178,21 @@ public sealed class ShellIconService
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 80)]
         public string TypeName;
+    }
+
+    [ComImport]
+    [Guid("46EB5926-582E-4017-9FDF-E8998DAA0950")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IImageList
+    {
+        void Add(IntPtr hbmImage, IntPtr hbmMask, out int pi);
+        void ReplaceIcon(int i, IntPtr hicon, out int pi);
+        void SetOverlayImage(int iImage, int iOverlay);
+        void Replace(int i, IntPtr hbmImage, IntPtr hbmMask);
+        void AddMasked(IntPtr hbmImage, int crMask, out int pi);
+        void Draw(IntPtr pimldp);
+        void Remove(int i);
+        void GetIcon(int i, int flags, out IntPtr picon);
     }
 
     [ComImport]

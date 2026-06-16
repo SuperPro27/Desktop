@@ -102,15 +102,15 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     public int IconPixels => IconSize switch
     {
         "small" => 32,
-        "large" => 56,
-        _ => 42
+        "large" => 64,
+        _ => 48
     };
 
     public double ItemWidth => IconSize switch
     {
-        "small" => 68,
-        "large" => 96,
-        _ => 80
+        "small" => 72,
+        "large" => 108,
+        _ => 86
     };
 
     public bool ShowLabels

@@ -10,7 +10,23 @@
         Topmost="False"
         ResizeMode="NoResize"
         Left="0"
-        Top="0">
+        Top="0"
+        SnapsToDevicePixels="True"
+        UseLayoutRounding="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType">
+    <Window.Resources>
+        <Style x:Key="DesktopIconContainerStyle" TargetType="Border">
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#24FFFFFF" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
     <Canvas x:Name="DesktopSurface"
             AllowDrop="True"
             Background="Transparent"
@@ -28,25 +44,30 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
                     <Border Width="86"
-                            Margin="6"
-                            Padding="6"
-                            CornerRadius="8"
-                            Background="#22000000"
+                            MinHeight="78"
+                            Margin="4"
+                            Padding="4"
+                            Style="{StaticResource DesktopIconContainerStyle}"
                             PreviewMouseLeftButtonDown="OnVirtualItemMouseLeftButtonDown"
                             MouseMove="OnVirtualItemMouseMove"
                             MouseLeftButtonUp="OnVirtualItemMouseLeftButtonUp">
                         <StackPanel>
                             <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
-                                   Width="42"
-                                   Height="42"
+                                   Width="48"
+                                   Height="48"
+                                   HorizontalAlignment="Center"
                                    Stretch="Uniform"
+                                   SnapsToDevicePixels="True"
                                    RenderOptions.BitmapScalingMode="HighQuality" />
                             <TextBlock Text="{Binding DisplayName}"
-                                       Foreground="White"
+                                       Foreground="#FFFFFFFF"
                                        FontSize="11"
                                        TextAlignment="Center"
                                        TextTrimming="CharacterEllipsis"
-                                       Margin="0,6,0,0" />
+                                       TextWrapping="Wrap"
+                                       MaxHeight="32"
+                                       LineHeight="13"
+                                       Margin="0,5,0,0" />
                         </StackPanel>
                     </Border>
                 </DataTemplate>

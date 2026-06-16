@@ -19,6 +19,20 @@ public sealed class ShellIconServiceTests
     }
 
     [Fact]
+    public void TryExtractIcon_WhenLargeSizeRequested_ReturnsLargeIcon()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.txt");
+        File.WriteAllText(path, "icon test");
+        var service = new ShellIconService();
+
+        using var icon = service.TryExtractIcon(path, 64);
+
+        Assert.NotNull(icon);
+        Assert.True(icon.Width >= 64, $"Expected icon width >= 64, got {icon.Width}.");
+        Assert.True(icon.Height >= 64, $"Expected icon height >= 64, got {icon.Height}.");
+    }
+
+    [Fact]
     public void ResolveIconSourcePath_WhenShortcutTargetsFile_ReturnsTargetPath()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
