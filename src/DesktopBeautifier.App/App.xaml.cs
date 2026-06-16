@@ -19,13 +19,14 @@ public partial class App : System.Windows.Application
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
         EnsureDefaultItems(config);
-        var addedDesktopItems = DesktopSyncService.SyncIntoDefaultFence(config, DesktopScanner.CreateDefault().Scan());
-        if (addedDesktopItems > 0)
+        var migrated = MigrateDesktopTakeoverConfig(config);
+        var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, DesktopScanner.CreateDefault().Scan()).ToList();
+        if (migrated)
         {
             await store.SaveAsync(config);
         }
 
-        var viewModel = new MainViewModel(config);
+        var viewModel = new MainViewModel(config, desktopItems);
         var window = new MainWindow(viewModel, store, config);
         MainWindow = window;
         if (config.HideNativeDesktopIcons)
@@ -54,6 +55,23 @@ public partial class App : System.Windows.Application
                 Title = "默认分区"
             });
         }
+    }
+
+    private static bool MigrateDesktopTakeoverConfig(AppConfig config)
+    {
+        if (config.Version >= 2)
+        {
+            return false;
+        }
+
+        config.Version = 2;
+        config.HideNativeDesktopIcons = true;
+        if (config.Fences.Count > 0)
+        {
+            config.Fences[0].Items.Clear();
+        }
+
+        return true;
     }
 
     private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config)

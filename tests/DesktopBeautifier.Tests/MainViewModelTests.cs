@@ -89,4 +89,23 @@ public sealed class MainViewModelTests
         Assert.Empty(config.Fences[0].Items);
         Assert.Empty(vm.Fences[0].Items);
     }
+
+    [Fact]
+    public void RemoveDesktopItemByPath_RemovesVirtualDesktopItem()
+    {
+        var config = new AppConfig();
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(config, [desktopItem]);
+
+        var removed = vm.RemoveDesktopItemByPath("C:/Users/name/Desktop/Fork.lnk");
+
+        Assert.True(removed);
+        Assert.Empty(vm.DesktopItems);
+    }
 }

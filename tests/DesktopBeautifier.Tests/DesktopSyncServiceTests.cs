@@ -6,7 +6,7 @@ namespace DesktopBeautifier.Tests;
 public sealed class DesktopSyncServiceTests
 {
     [Fact]
-    public void SyncIntoDefaultFence_AddsMissingDesktopItems()
+    public void CreateVirtualDesktopItems_ReturnsDesktopItemsOutsideFences()
     {
         var config = new AppConfig
         {
@@ -30,15 +30,15 @@ public sealed class DesktopSyncServiceTests
             }
         };
 
-        var added = DesktopSyncService.SyncIntoDefaultFence(config, desktopItems);
+        var virtualItems = DesktopSyncService.CreateVirtualDesktopItems(config, desktopItems).ToList();
 
-        Assert.Equal(1, added);
-        Assert.Single(config.Fences[0].Items);
-        Assert.Equal("Fork", config.Fences[0].Items[0].DisplayName);
+        Assert.Single(virtualItems);
+        Assert.Empty(config.Fences[0].Items);
+        Assert.Equal("Fork", virtualItems[0].DisplayName);
     }
 
     [Fact]
-    public void SyncIntoDefaultFence_DoesNotDuplicateExistingPaths()
+    public void CreateVirtualDesktopItems_ExcludesItemsAlreadyInAnyFence()
     {
         var config = new AppConfig
         {
@@ -71,9 +71,9 @@ public sealed class DesktopSyncServiceTests
             }
         };
 
-        var added = DesktopSyncService.SyncIntoDefaultFence(config, desktopItems);
+        var virtualItems = DesktopSyncService.CreateVirtualDesktopItems(config, desktopItems).ToList();
 
-        Assert.Equal(0, added);
+        Assert.Empty(virtualItems);
         Assert.Single(config.Fences[0].Items);
     }
 }

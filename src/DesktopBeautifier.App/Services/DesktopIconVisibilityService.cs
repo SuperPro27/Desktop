@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 
 namespace DesktopBeautifier.Services;
 
@@ -6,31 +7,72 @@ public sealed class DesktopIconVisibilityService
 {
     private const int SwHide = 0;
     private const int SwShow = 5;
+    private const int HwndBroadcast = 0xFFFF;
+    private const int WmSettingChange = 0x001A;
+    private const int SmtoAbortIfHung = 0x0002;
+    private const string ExplorerAdvancedKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+    private const string HideIconsValue = "HideIcons";
 
     public bool TrySetVisible(bool visible)
     {
-        var listView = FindDesktopListView();
-        if (listView == IntPtr.Zero)
+        var registryApplied = TrySetRegistryVisible(visible);
+        var shellView = FindDesktopShellView();
+        if (shellView == IntPtr.Zero)
+        {
+            return registryApplied;
+        }
+
+        ShowWindow(shellView, visible ? SwShow : SwHide);
+
+        var listView = FindWindowEx(shellView, IntPtr.Zero, "SysListView32", "FolderView");
+        if (listView != IntPtr.Zero)
+        {
+            ShowWindow(listView, visible ? SwShow : SwHide);
+        }
+
+        return registryApplied || IsWindowVisible(shellView) == visible;
+    }
+
+    private static bool TrySetRegistryVisible(bool visible)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.CreateSubKey(ExplorerAdvancedKey);
+            if (key is null)
+            {
+                return false;
+            }
+
+            key.SetValue(HideIconsValue, visible ? 0 : 1, RegistryValueKind.DWord);
+            SendMessageTimeout(
+                new IntPtr(HwndBroadcast),
+                WmSettingChange,
+                IntPtr.Zero,
+                ExplorerAdvancedKey,
+                SmtoAbortIfHung,
+                100,
+                out _);
+            return true;
+        }
+        catch
         {
             return false;
         }
-
-        return ShowWindow(listView, visible ? SwShow : SwHide);
     }
 
-    private static IntPtr FindDesktopListView()
+    private static IntPtr FindDesktopShellView()
     {
         var progman = FindWindow("Progman", null);
-        var listView = FindListViewUnder(progman);
-        if (listView != IntPtr.Zero)
+        var shellView = FindShellViewUnder(progman);
+        if (shellView != IntPtr.Zero)
         {
-            return listView;
+            return shellView;
         }
 
         var result = IntPtr.Zero;
         EnumWindows((hwnd, _) =>
         {
-            var candidate = FindListViewUnder(hwnd);
+            var candidate = FindShellViewUnder(hwnd);
             if (candidate == IntPtr.Zero)
             {
                 return true;
@@ -43,17 +85,14 @@ public sealed class DesktopIconVisibilityService
         return result;
     }
 
-    private static IntPtr FindListViewUnder(IntPtr parent)
+    private static IntPtr FindShellViewUnder(IntPtr parent)
     {
         if (parent == IntPtr.Zero)
         {
             return IntPtr.Zero;
         }
 
-        var shellView = FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
-        return shellView == IntPtr.Zero
-            ? IntPtr.Zero
-            : FindWindowEx(shellView, IntPtr.Zero, "SysListView32", "FolderView");
+        return FindWindowEx(parent, IntPtr.Zero, "SHELLDLL_DefView", null);
     }
 
     private delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
@@ -69,4 +108,17 @@ public sealed class DesktopIconVisibilityService
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr SendMessageTimeout(
+        IntPtr hWnd,
+        int msg,
+        IntPtr wParam,
+        string lParam,
+        int flags,
+        int timeout,
+        out IntPtr result);
 }

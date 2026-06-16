@@ -2,9 +2,9 @@ namespace DesktopBeautifier.Models;
 
 public sealed class AppConfig
 {
-    public int Version { get; set; } = 1;
+    public int Version { get; set; } = 2;
     public ThemeConfig Theme { get; set; } = new();
-    public bool HideNativeDesktopIcons { get; set; }
+    public bool HideNativeDesktopIcons { get; set; } = true;
     public List<FenceConfig> Fences { get; set; } = [];
 
     public static AppConfig CreateDefault()

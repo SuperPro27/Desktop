@@ -16,6 +16,42 @@
             Background="Transparent"
             DragOver="OnDesktopSurfaceDragOver"
             Drop="OnDesktopSurfaceDrop">
+        <ItemsControl Canvas.Left="28"
+                      Canvas.Top="28"
+                      Width="{Binding ActualWidth, ElementName=DesktopSurface}"
+                      ItemsSource="{Binding DesktopItems}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <WrapPanel />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Border Width="86"
+                            Margin="6"
+                            Padding="6"
+                            CornerRadius="8"
+                            Background="#22000000"
+                            PreviewMouseLeftButtonDown="OnVirtualItemMouseLeftButtonDown"
+                            MouseMove="OnVirtualItemMouseMove"
+                            MouseLeftButtonUp="OnVirtualItemMouseLeftButtonUp">
+                        <StackPanel>
+                            <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
+                                   Width="42"
+                                   Height="42"
+                                   Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                            <TextBlock Text="{Binding DisplayName}"
+                                       Foreground="White"
+                                       FontSize="11"
+                                       TextAlignment="Center"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,6,0,0" />
+                        </StackPanel>
+                    </Border>
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <ItemsControl ItemsSource="{Binding Fences}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>

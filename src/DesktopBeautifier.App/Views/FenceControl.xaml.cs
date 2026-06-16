@@ -95,12 +95,14 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         foreach (var path in paths)
         {
             fence.AddItem(path);
+            RemoveVirtualDesktopItemIfNeeded(path);
         }
 
-        var isFenceItemDrag = e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat);
+        var isMoveDrag = e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat) ||
+            e.Data.GetDataPresent(FenceDragData.VirtualDesktopItemIdFormat);
         MoveFromSourceFenceIfNeeded(e, fence);
         (Window.GetWindow(this) as MainWindow)?.RequestSave();
-        e.Effects = isFenceItemDrag ? System.Windows.DragDropEffects.Move : System.Windows.DragDropEffects.Copy;
+        e.Effects = isMoveDrag ? System.Windows.DragDropEffects.Move : System.Windows.DragDropEffects.Copy;
         e.Handled = true;
     }
 
@@ -362,6 +364,14 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
 
         mainViewModel.RemoveItem(sourceFenceId, sourceItemId);
+    }
+
+    private void RemoveVirtualDesktopItemIfNeeded(string path)
+    {
+        if (Window.GetWindow(this) is MainWindow { DataContext: MainViewModel mainViewModel })
+        {
+            mainViewModel.RemoveDesktopItemByPath(path);
+        }
     }
 
     private static bool TryGetDraggedFenceItem(System.Windows.DragEventArgs e, out string sourceFenceId, out string sourceItemId)

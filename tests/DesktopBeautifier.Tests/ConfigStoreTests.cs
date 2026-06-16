@@ -13,7 +13,8 @@ public sealed class ConfigStoreTests
 
         var config = await store.LoadAsync();
 
-        Assert.Equal(1, config.Version);
+        Assert.Equal(2, config.Version);
+        Assert.True(config.HideNativeDesktopIcons);
         Assert.Single(config.Fences);
         Assert.Equal("默认分区", config.Fences[0].Title);
         Assert.True(File.Exists(Path.Combine(directory, "config.json")));

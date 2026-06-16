@@ -7,11 +7,14 @@ public sealed class MainViewModel
 {
     private readonly AppConfig _config;
 
-    public MainViewModel(AppConfig config)
+    public MainViewModel(AppConfig config, IEnumerable<FenceItemConfig>? desktopItems = null)
     {
         _config = config;
         Fences = new ObservableCollection<FenceViewModel>(config.Fences.Select(fence => new FenceViewModel(fence)));
+        DesktopItems = new ObservableCollection<FenceItemConfig>(desktopItems ?? []);
     }
+
+    public ObservableCollection<FenceItemConfig> DesktopItems { get; }
 
     public ObservableCollection<FenceViewModel> Fences { get; }
 
@@ -46,5 +49,11 @@ public sealed class MainViewModel
     {
         var fence = Fences.FirstOrDefault(item => item.Id == fenceId);
         return fence?.RemoveItem(itemId) == true;
+    }
+
+    public bool RemoveDesktopItemByPath(string path)
+    {
+        var item = DesktopItems.FirstOrDefault(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));
+        return item is not null && DesktopItems.Remove(item);
     }
 }
