@@ -4,6 +4,7 @@ public sealed class AppConfig
 {
     public int Version { get; set; } = 1;
     public ThemeConfig Theme { get; set; } = new();
+    public bool HideNativeDesktopIcons { get; set; }
     public List<FenceConfig> Fences { get; set; } = [];
 
     public static AppConfig CreateDefault()

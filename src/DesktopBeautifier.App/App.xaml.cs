@@ -10,6 +10,7 @@ namespace DesktopBeautifier.App;
 public partial class App : System.Windows.Application
 {
     private Forms.NotifyIcon? _trayIcon;
+    private readonly DesktopIconVisibilityService _desktopIconVisibility = new();
 
     protected override async void OnStartup(StartupEventArgs e)
     {
@@ -18,16 +19,27 @@ public partial class App : System.Windows.Application
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
         EnsureDefaultItems(config);
+        var addedDesktopItems = DesktopSyncService.SyncIntoDefaultFence(config, DesktopScanner.CreateDefault().Scan());
+        if (addedDesktopItems > 0)
+        {
+            await store.SaveAsync(config);
+        }
 
         var viewModel = new MainViewModel(config);
         var window = new MainWindow(viewModel, store, config);
         MainWindow = window;
-        SetupTrayIcon(window, viewModel);
+        if (config.HideNativeDesktopIcons)
+        {
+            _desktopIconVisibility.TrySetVisible(false);
+        }
+
+        SetupTrayIcon(window, viewModel, config);
         window.Show();
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _desktopIconVisibility.TrySetVisible(true);
         _trayIcon?.Dispose();
         base.OnExit(e);
     }
@@ -44,7 +56,7 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void SetupTrayIcon(MainWindow window, MainViewModel viewModel)
+    private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config)
     {
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("新建分区", null, (_, _) =>
@@ -56,6 +68,22 @@ public partial class App : System.Windows.Application
             });
         });
         menu.Items.Add("退出", null, (_, _) => Dispatcher.Invoke(Shutdown));
+
+        var hideDesktopIconsItem = new Forms.ToolStripMenuItem("隐藏桌面图标")
+        {
+            CheckOnClick = true,
+            Checked = config.HideNativeDesktopIcons
+        };
+        hideDesktopIconsItem.Click += (_, _) =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                config.HideNativeDesktopIcons = hideDesktopIconsItem.Checked;
+                _desktopIconVisibility.TrySetVisible(!config.HideNativeDesktopIcons);
+                window.RequestSave();
+            });
+        };
+        menu.Items.Insert(Math.Max(0, menu.Items.Count - 1), hideDesktopIconsItem);
 
         _trayIcon = new Forms.NotifyIcon
         {

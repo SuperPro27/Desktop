@@ -74,6 +74,19 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
+        if (TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) &&
+            sourceFenceId == fence.Id)
+        {
+            if (fence.MoveItemBefore(sourceItemId, null))
+            {
+                (Window.GetWindow(this) as MainWindow)?.RequestSave();
+            }
+
+            e.Effects = System.Windows.DragDropEffects.Move;
+            e.Handled = true;
+            return;
+        }
+
         if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is not string[] paths)
         {
             return;
@@ -160,6 +173,42 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         {
             ShowFallbackItemMenu(item.Path);
         }
+    }
+
+    private void OnItemDragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat) ||
+            e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
+        {
+            e.Effects = e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat)
+                ? System.Windows.DragDropEffects.Move
+                : System.Windows.DragDropEffects.Copy;
+            e.Handled = true;
+        }
+    }
+
+    private void OnItemDrop(object sender, System.Windows.DragEventArgs e)
+    {
+        if (DataContext is not FenceViewModel fence ||
+            (sender as FrameworkElement)?.DataContext is not FenceItemConfig targetItem)
+        {
+            return;
+        }
+
+        if (TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) &&
+            sourceFenceId == fence.Id)
+        {
+            if (fence.MoveItemBefore(sourceItemId, targetItem.Id))
+            {
+                (Window.GetWindow(this) as MainWindow)?.RequestSave();
+            }
+
+            e.Effects = System.Windows.DragDropEffects.Move;
+            e.Handled = true;
+            return;
+        }
+
+        OnDrop(sender, e);
     }
 
     private void OnResizeDragDelta(object sender, DragDeltaEventArgs e)
@@ -305,11 +354,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
     private void MoveFromSourceFenceIfNeeded(System.Windows.DragEventArgs e, FenceViewModel targetFence)
     {
-        var sourceFenceId = e.Data.GetData(FenceDragData.SourceFenceIdFormat) as string;
-        var sourceItemId = e.Data.GetData(FenceDragData.SourceItemIdFormat) as string;
-
-        if (string.IsNullOrWhiteSpace(sourceFenceId) ||
-            string.IsNullOrWhiteSpace(sourceItemId) ||
+        if (!TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) ||
             sourceFenceId == targetFence.Id ||
             Window.GetWindow(this) is not MainWindow { DataContext: MainViewModel mainViewModel })
         {
@@ -317,5 +362,12 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
 
         mainViewModel.RemoveItem(sourceFenceId, sourceItemId);
+    }
+
+    private static bool TryGetDraggedFenceItem(System.Windows.DragEventArgs e, out string sourceFenceId, out string sourceItemId)
+    {
+        sourceFenceId = e.Data.GetData(FenceDragData.SourceFenceIdFormat) as string ?? string.Empty;
+        sourceItemId = e.Data.GetData(FenceDragData.SourceItemIdFormat) as string ?? string.Empty;
+        return sourceFenceId.Length > 0 && sourceItemId.Length > 0;
     }
 }

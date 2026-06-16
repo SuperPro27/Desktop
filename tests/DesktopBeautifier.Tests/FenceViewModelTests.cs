@@ -78,6 +78,49 @@ public sealed class FenceViewModelTests
     }
 
     [Fact]
+    public void MoveItemBefore_ManualMode_ReordersItems()
+    {
+        var config = new FenceConfig
+        {
+            SortMode = "manual",
+            Items =
+            [
+                new FenceItemConfig { Id = "a", DisplayName = "a.txt", Path = "C:/a.txt", Kind = "file" },
+                new FenceItemConfig { Id = "b", DisplayName = "b.txt", Path = "C:/b.txt", Kind = "file" },
+                new FenceItemConfig { Id = "c", DisplayName = "c.txt", Path = "C:/c.txt", Kind = "file" }
+            ]
+        };
+        var vm = new FenceViewModel(config);
+
+        var moved = vm.MoveItemBefore("c", "b");
+
+        Assert.True(moved);
+        Assert.Equal(["a", "c", "b"], vm.Items.Select(item => item.Id));
+        Assert.Equal(["a", "c", "b"], config.Items.Select(item => item.Id));
+    }
+
+    [Fact]
+    public void MoveItemBefore_AutomaticSortMode_DoesNotReorderItems()
+    {
+        var config = new FenceConfig
+        {
+            SortMode = "name",
+            Items =
+            [
+                new FenceItemConfig { Id = "a", DisplayName = "a.txt", Path = "C:/a.txt", Kind = "file" },
+                new FenceItemConfig { Id = "b", DisplayName = "b.txt", Path = "C:/b.txt", Kind = "file" }
+            ]
+        };
+        var vm = new FenceViewModel(config);
+
+        var moved = vm.MoveItemBefore("b", "a");
+
+        Assert.False(moved);
+        Assert.Equal(["a", "b"], vm.Items.Select(item => item.Id));
+        Assert.Equal(["a", "b"], config.Items.Select(item => item.Id));
+    }
+
+    [Fact]
     public void SetIconSize_UpdatesBackingConfigAndIconPixels()
     {
         var config = new FenceConfig();

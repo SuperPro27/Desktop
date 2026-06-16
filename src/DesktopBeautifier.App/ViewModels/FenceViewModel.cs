@@ -215,6 +215,38 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         return true;
     }
 
+    public bool MoveItemBefore(string itemId, string? beforeItemId)
+    {
+        if (SortMode != "manual" || itemId == beforeItemId)
+        {
+            return false;
+        }
+
+        var item = _config.Items.FirstOrDefault(item => item.Id == itemId);
+        if (item is null)
+        {
+            return false;
+        }
+
+        _config.Items.Remove(item);
+        var targetIndex = string.IsNullOrWhiteSpace(beforeItemId)
+            ? _config.Items.Count
+            : _config.Items.FindIndex(candidate => candidate.Id == beforeItemId);
+        if (targetIndex < 0)
+        {
+            targetIndex = _config.Items.Count;
+        }
+
+        _config.Items.Insert(targetIndex, item);
+        Items.Clear();
+        foreach (var configItem in _config.Items)
+        {
+            Items.Add(configItem);
+        }
+
+        return true;
+    }
+
     private void ApplySort()
     {
         if (SortMode == "manual")
