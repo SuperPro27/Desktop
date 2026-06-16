@@ -12,5 +12,7 @@ public sealed class FenceConfig
     public bool Collapsed { get; set; }
     public string ViewMode { get; set; } = "grid";
     public string IconSize { get; set; } = "medium";
+    public bool ShowLabels { get; set; } = true;
+    public string SortMode { get; set; } = "manual";
     public List<FenceItemConfig> Items { get; set; } = [];
 }

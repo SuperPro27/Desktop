@@ -18,6 +18,8 @@ public sealed class FenceViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    public string Id => _config.Id;
+
     public string Title
     {
         get => _config.Title;
@@ -84,11 +86,96 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         }
     }
 
+    public string IconSize
+    {
+        get => _config.IconSize;
+        private set
+        {
+            if (_config.IconSize == value) return;
+            _config.IconSize = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IconPixels));
+            OnPropertyChanged(nameof(ItemWidth));
+        }
+    }
+
+    public int IconPixels => IconSize switch
+    {
+        "small" => 32,
+        "large" => 56,
+        _ => 42
+    };
+
+    public double ItemWidth => IconSize switch
+    {
+        "small" => 68,
+        "large" => 96,
+        _ => 80
+    };
+
+    public bool ShowLabels
+    {
+        get => _config.ShowLabels;
+        private set
+        {
+            if (_config.ShowLabels == value) return;
+            _config.ShowLabels = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public string SortMode
+    {
+        get => _config.SortMode;
+        private set
+        {
+            if (_config.SortMode == value) return;
+            _config.SortMode = value;
+            OnPropertyChanged();
+        }
+    }
+
     public ObservableCollection<FenceItemConfig> Items { get; }
 
     public void ToggleCollapsed()
     {
         Collapsed = !Collapsed;
+    }
+
+    public void Rename(string title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return;
+        }
+
+        Title = title.Trim();
+    }
+
+    public void SetIconSize(string size)
+    {
+        if (size is not ("small" or "medium" or "large"))
+        {
+            return;
+        }
+
+        IconSize = size;
+    }
+
+    public void ToggleShowLabels()
+    {
+        ShowLabels = !ShowLabels;
+    }
+
+    public void SetSortMode(string mode)
+    {
+        if (mode is not ("manual" or "name" or "type" or "modifiedTime"))
+        {
+            return;
+        }
+
+        SortMode = mode;
+        ApplySort();
     }
 
     public void AddItem(string path)
@@ -108,6 +195,54 @@ public sealed class FenceViewModel : INotifyPropertyChanged
 
         _config.Items.Add(item);
         Items.Add(item);
+
+        if (SortMode != "manual")
+        {
+            ApplySort();
+        }
+    }
+
+    private void ApplySort()
+    {
+        if (SortMode == "manual")
+        {
+            return;
+        }
+
+        var sorted = SortMode switch
+        {
+            "type" => _config.Items
+                .OrderBy(item => item.Kind, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase)
+                .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList(),
+            "modifiedTime" => _config.Items
+                .OrderByDescending(GetLastWriteTimeUtc)
+                .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList(),
+            _ => _config.Items
+                .OrderBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
+                .ToList()
+        };
+
+        _config.Items.Clear();
+        Items.Clear();
+
+        foreach (var item in sorted)
+        {
+            _config.Items.Add(item);
+            Items.Add(item);
+        }
+    }
+
+    private static DateTime GetLastWriteTimeUtc(FenceItemConfig item)
+    {
+        if (File.Exists(item.Path) || Directory.Exists(item.Path))
+        {
+            return File.GetLastWriteTimeUtc(item.Path);
+        }
+
+        return DateTime.MinValue;
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)

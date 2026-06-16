@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -12,6 +13,7 @@ namespace DesktopBeautifier.Views;
 public partial class FenceControl : System.Windows.Controls.UserControl
 {
     private readonly FileLauncher _launcher = new();
+    private readonly ShellContextMenuService _shellContextMenu = new();
 
     public FenceControl()
     {
@@ -90,6 +92,23 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
     }
 
+    private void OnItemMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FenceItemConfig item ||
+            Window.GetWindow(this) is not { } owner)
+        {
+            return;
+        }
+
+        e.Handled = true;
+
+        var screenPoint = PointToScreen(e.GetPosition(this));
+        if (!_shellContextMenu.TryShow(item.Path, owner, screenPoint))
+        {
+            ShowFallbackItemMenu(item.Path);
+        }
+    }
+
     private void OnResizeDragDelta(object sender, DragDeltaEventArgs e)
     {
         if (DataContext is FenceViewModel fence)
@@ -98,5 +117,136 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             fence.Height += e.VerticalChange;
             (Window.GetWindow(this) as MainWindow)?.RequestSave();
         }
+    }
+
+    private void OnFenceContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not FenceViewModel fence)
+        {
+            return;
+        }
+
+        SmallIconMenuItem.IsChecked = fence.IconSize == "small";
+        MediumIconMenuItem.IsChecked = fence.IconSize == "medium";
+        LargeIconMenuItem.IsChecked = fence.IconSize == "large";
+        ShowLabelsMenuItem.IsChecked = fence.ShowLabels;
+        ManualSortMenuItem.IsChecked = fence.SortMode == "manual";
+        NameSortMenuItem.IsChecked = fence.SortMode == "name";
+        TypeSortMenuItem.IsChecked = fence.SortMode == "type";
+        ModifiedTimeSortMenuItem.IsChecked = fence.SortMode == "modifiedTime";
+    }
+
+    private void OnRenameFenceClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not FenceViewModel fence || Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        var dialog = new RenameFenceWindow(fence.Title)
+        {
+            Owner = window
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            fence.Rename(dialog.FenceTitle);
+            window.RequestSave();
+        }
+    }
+
+    private void OnIconSizeClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence && sender is MenuItem { Tag: string size })
+        {
+            fence.SetIconSize(size);
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        }
+    }
+
+    private void OnShowLabelsClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence)
+        {
+            fence.ToggleShowLabels();
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        }
+    }
+
+    private void OnSortModeClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence && sender is MenuItem { Tag: string mode })
+        {
+            fence.SetSortMode(mode);
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        }
+    }
+
+    private void OnNewFenceClick(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow { DataContext: MainViewModel mainViewModel } window)
+        {
+            mainViewModel.AddFence();
+            window.RequestSave();
+        }
+    }
+
+    private void OnDeleteFenceClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not FenceViewModel fence ||
+            Window.GetWindow(this) is not MainWindow { DataContext: MainViewModel mainViewModel } window)
+        {
+            return;
+        }
+
+        var result = System.Windows.MessageBox.Show(
+            window,
+            "只会移除这个分区，不会删除里面的桌面图标或文件。确定删除吗？",
+            "删除分区",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+
+        if (result != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        mainViewModel.RemoveFence(fence);
+        window.RequestSave();
+    }
+
+    private void ShowFallbackItemMenu(string path)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(CreateMenuItem("打开", () => _launcher.Open(path)));
+        menu.Items.Add(CreateMenuItem("打开文件位置", () => OpenContainingFolder(path)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(CreateMenuItem("属性", () => OpenProperties(path)));
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+
+    private static MenuItem CreateMenuItem(string header, Action action)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private static void OpenContainingFolder(string path)
+    {
+        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+        {
+            UseShellExecute = true
+        });
+    }
+
+    private static void OpenProperties(string path)
+    {
+        Process.Start(new ProcessStartInfo(path)
+        {
+            UseShellExecute = true,
+            Verb = "properties"
+        });
     }
 }

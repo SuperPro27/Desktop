@@ -29,4 +29,48 @@ public sealed class FenceViewModelTests
 
         Assert.Single(config.Items);
     }
+
+    [Fact]
+    public void SetIconSize_UpdatesBackingConfigAndIconPixels()
+    {
+        var config = new FenceConfig();
+        var vm = new FenceViewModel(config);
+
+        vm.SetIconSize("large");
+
+        Assert.Equal("large", config.IconSize);
+        Assert.Equal(56, vm.IconPixels);
+    }
+
+    [Fact]
+    public void ToggleShowLabels_UpdatesBackingConfig()
+    {
+        var config = new FenceConfig { ShowLabels = true };
+        var vm = new FenceViewModel(config);
+
+        vm.ToggleShowLabels();
+
+        Assert.False(config.ShowLabels);
+        Assert.False(vm.ShowLabels);
+    }
+
+    [Fact]
+    public void SetSortMode_Name_SortsItemsByDisplayName()
+    {
+        var config = new FenceConfig
+        {
+            Items =
+            [
+                new FenceItemConfig { DisplayName = "b.txt", Path = "C:/b.txt", Kind = "file" },
+                new FenceItemConfig { DisplayName = "a.txt", Path = "C:/a.txt", Kind = "file" }
+            ]
+        };
+        var vm = new FenceViewModel(config);
+
+        vm.SetSortMode("name");
+
+        Assert.Equal("name", config.SortMode);
+        Assert.Equal("a.txt", vm.Items[0].DisplayName);
+        Assert.Equal("a.txt", config.Items[0].DisplayName);
+    }
 }

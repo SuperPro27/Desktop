@@ -4,6 +4,7 @@
              xmlns:converters="clr-namespace:DesktopBeautifier.Converters"
              ShutdownMode="OnMainWindowClose">
     <Application.Resources>
+        <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
         <converters:PathIconConverter x:Key="PathIconConverter" />
     </Application.Resources>

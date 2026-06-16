@@ -15,7 +15,7 @@ public sealed class MainViewModel
 
     public ObservableCollection<FenceViewModel> Fences { get; }
 
-    public void AddFence()
+    public FenceViewModel AddFence()
     {
         var config = new FenceConfig
         {
@@ -26,6 +26,19 @@ public sealed class MainViewModel
         };
 
         _config.Fences.Add(config);
-        Fences.Add(new FenceViewModel(config));
+        var fence = new FenceViewModel(config);
+        Fences.Add(fence);
+        return fence;
+    }
+
+    public void RemoveFence(FenceViewModel fence)
+    {
+        var config = _config.Fences.FirstOrDefault(item => item.Id == fence.Id);
+        if (config is not null)
+        {
+            _config.Fences.Remove(config);
+        }
+
+        Fences.Remove(fence);
     }
 }

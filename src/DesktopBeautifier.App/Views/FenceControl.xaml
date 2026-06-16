@@ -12,68 +12,123 @@
             BorderBrush="#44FFFFFF"
             BorderThickness="1"
             Background="#B820252A">
+        <Border.ContextMenu>
+            <ContextMenu Opened="OnFenceContextMenuOpened">
+                <MenuItem Header="重命名" Click="OnRenameFenceClick" />
+                <MenuItem Header="图标显示">
+                    <MenuItem x:Name="SmallIconMenuItem"
+                              Header="小图标"
+                              Tag="small"
+                              IsCheckable="True"
+                              Click="OnIconSizeClick" />
+                    <MenuItem x:Name="MediumIconMenuItem"
+                              Header="中图标"
+                              Tag="medium"
+                              IsCheckable="True"
+                              Click="OnIconSizeClick" />
+                    <MenuItem x:Name="LargeIconMenuItem"
+                              Header="大图标"
+                              Tag="large"
+                              IsCheckable="True"
+                              Click="OnIconSizeClick" />
+                    <Separator />
+                    <MenuItem x:Name="ShowLabelsMenuItem"
+                              Header="显示名称"
+                              IsCheckable="True"
+                              Click="OnShowLabelsClick" />
+                </MenuItem>
+                <MenuItem Header="排序方式">
+                    <MenuItem x:Name="ManualSortMenuItem"
+                              Header="手动排序"
+                              Tag="manual"
+                              IsCheckable="True"
+                              Click="OnSortModeClick" />
+                    <MenuItem x:Name="NameSortMenuItem"
+                              Header="按名称"
+                              Tag="name"
+                              IsCheckable="True"
+                              Click="OnSortModeClick" />
+                    <MenuItem x:Name="TypeSortMenuItem"
+                              Header="按类型"
+                              Tag="type"
+                              IsCheckable="True"
+                              Click="OnSortModeClick" />
+                    <MenuItem x:Name="ModifiedTimeSortMenuItem"
+                              Header="按修改时间"
+                              Tag="modifiedTime"
+                              IsCheckable="True"
+                              Click="OnSortModeClick" />
+                </MenuItem>
+                <Separator />
+                <MenuItem Header="新建分区" Click="OnNewFenceClick" />
+                <MenuItem Header="删除分区" Click="OnDeleteFenceClick" />
+            </ContextMenu>
+        </Border.ContextMenu>
+
         <Grid>
             <DockPanel>
-            <Border DockPanel.Dock="Top"
-                    Height="34"
-                    Background="#33101010"
-                    MouseLeftButtonDown="OnTitleMouseLeftButtonDown">
-                <Grid>
-                    <TextBlock Text="{Binding Title}"
-                               Margin="12,0,48,0"
-                               VerticalAlignment="Center"
-                               Foreground="#F2FFFFFF"
-                               FontWeight="SemiBold" />
-                    <Button Content="—"
-                            Width="28"
-                            Height="24"
-                            HorizontalAlignment="Right"
-                            Margin="0,5,8,5"
-                            Click="OnToggleCollapsed" />
-                </Grid>
-            </Border>
+                <Border DockPanel.Dock="Top"
+                        Height="34"
+                        Background="#33101010"
+                        MouseLeftButtonDown="OnTitleMouseLeftButtonDown">
+                    <Grid>
+                        <TextBlock Text="{Binding Title}"
+                                   Margin="12,0,48,0"
+                                   VerticalAlignment="Center"
+                                   Foreground="#F2FFFFFF"
+                                   FontWeight="SemiBold" />
+                        <Button Content="-"
+                                Width="28"
+                                Height="24"
+                                HorizontalAlignment="Right"
+                                Margin="0,5,8,5"
+                                Click="OnToggleCollapsed" />
+                    </Grid>
+                </Border>
 
-            <ScrollViewer Visibility="{Binding Collapsed, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
-                          VerticalScrollBarVisibility="Auto"
-                          HorizontalScrollBarVisibility="Disabled">
-                <ItemsControl ItemsSource="{Binding Items}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <WrapPanel />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Width="78"
-                                    Margin="8"
-                                    Padding="6"
-                                    CornerRadius="8"
-                                    Background="#22000000"
-                                    MouseLeftButtonUp="OnItemMouseLeftButtonUp">
-                                <StackPanel>
-                                    <Border Width="48"
-                                            Height="48"
-                                            CornerRadius="7"
-                                            Background="#22000000"
-                                            HorizontalAlignment="Center">
-                                        <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
-                                               Width="42"
-                                               Height="42"
-                                               Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality" />
-                                    </Border>
-                                    <TextBlock Text="{Binding DisplayName}"
-                                               Foreground="White"
-                                               FontSize="11"
-                                               TextAlignment="Center"
-                                               TextTrimming="CharacterEllipsis"
-                                               Margin="0,6,0,0" />
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </ScrollViewer>
+                <ScrollViewer Visibility="{Binding Collapsed, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                              VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled">
+                    <ItemsControl ItemsSource="{Binding Items}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Width="{Binding DataContext.ItemWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        Margin="8"
+                                        Padding="6"
+                                        CornerRadius="8"
+                                        Background="#22000000"
+                                        MouseLeftButtonUp="OnItemMouseLeftButtonUp"
+                                        PreviewMouseRightButtonDown="OnItemMouseRightButtonDown">
+                                    <StackPanel>
+                                        <Border Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CornerRadius="7"
+                                                Background="#22000000"
+                                                HorizontalAlignment="Center">
+                                            <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
+                                                   Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                   Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                   Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality" />
+                                        </Border>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   Visibility="{Binding DataContext.ShowLabels, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                   Foreground="White"
+                                                   FontSize="11"
+                                                   TextAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   Margin="0,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
             </DockPanel>
             <primitives:Thumb Width="16"
                               Height="16"
