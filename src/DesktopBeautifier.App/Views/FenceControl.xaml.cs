@@ -14,6 +14,9 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 {
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
+    private System.Windows.Point _itemDragStart;
+    private FenceItemConfig? _dragItem;
+    private bool _suppressNextClick;
 
     public FenceControl()
     {
@@ -81,11 +84,61 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             fence.AddItem(path);
         }
 
+        var isFenceItemDrag = e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat);
+        MoveFromSourceFenceIfNeeded(e, fence);
         (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        e.Effects = isFenceItemDrag ? System.Windows.DragDropEffects.Move : System.Windows.DragDropEffects.Copy;
+        e.Handled = true;
+    }
+
+    private void OnItemMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FenceItemConfig item)
+        {
+            return;
+        }
+
+        _itemDragStart = e.GetPosition(this);
+        _dragItem = item;
+        _suppressNextClick = false;
+    }
+
+    private void OnItemMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed ||
+            _dragItem is null ||
+            DataContext is not FenceViewModel fence ||
+            sender is not DependencyObject dragSource)
+        {
+            return;
+        }
+
+        var current = e.GetPosition(this);
+        if (Math.Abs(current.X - _itemDragStart.X) < SystemParameters.MinimumHorizontalDragDistance &&
+            Math.Abs(current.Y - _itemDragStart.Y) < SystemParameters.MinimumVerticalDragDistance)
+        {
+            return;
+        }
+
+        var data = new System.Windows.DataObject();
+        data.SetData(System.Windows.DataFormats.FileDrop, new[] { _dragItem.Path });
+        data.SetData(FenceDragData.SourceFenceIdFormat, fence.Id);
+        data.SetData(FenceDragData.SourceItemIdFormat, _dragItem.Id);
+        data.SetData(FenceDragData.SourcePathFormat, _dragItem.Path);
+
+        _suppressNextClick = true;
+        System.Windows.DragDrop.DoDragDrop(dragSource, data, System.Windows.DragDropEffects.Move);
+        _dragItem = null;
     }
 
     private void OnItemMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
     {
+        if (_suppressNextClick)
+        {
+            _suppressNextClick = false;
+            return;
+        }
+
         if ((sender as FrameworkElement)?.DataContext is FenceItemConfig item)
         {
             _launcher.Open(item.Path);
@@ -248,5 +301,21 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             UseShellExecute = true,
             Verb = "properties"
         });
+    }
+
+    private void MoveFromSourceFenceIfNeeded(System.Windows.DragEventArgs e, FenceViewModel targetFence)
+    {
+        var sourceFenceId = e.Data.GetData(FenceDragData.SourceFenceIdFormat) as string;
+        var sourceItemId = e.Data.GetData(FenceDragData.SourceItemIdFormat) as string;
+
+        if (string.IsNullOrWhiteSpace(sourceFenceId) ||
+            string.IsNullOrWhiteSpace(sourceItemId) ||
+            sourceFenceId == targetFence.Id ||
+            Window.GetWindow(this) is not MainWindow { DataContext: MainViewModel mainViewModel })
+        {
+            return;
+        }
+
+        mainViewModel.RemoveItem(sourceFenceId, sourceItemId);
     }
 }

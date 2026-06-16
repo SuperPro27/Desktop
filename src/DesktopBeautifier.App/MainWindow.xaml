@@ -11,7 +11,11 @@
         ResizeMode="NoResize"
         Left="0"
         Top="0">
-    <Canvas Background="Transparent">
+    <Canvas x:Name="DesktopSurface"
+            AllowDrop="True"
+            Background="Transparent"
+            DragOver="OnDesktopSurfaceDragOver"
+            Drop="OnDesktopSurfaceDrop">
         <ItemsControl ItemsSource="{Binding Fences}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>

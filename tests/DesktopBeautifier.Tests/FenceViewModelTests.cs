@@ -44,6 +44,40 @@ public sealed class FenceViewModelTests
     }
 
     [Fact]
+    public void RemoveItem_RemovesReferenceButKeepsOriginalFile()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        File.WriteAllText(path, "image");
+
+        try
+        {
+            var item = new FenceItemConfig
+            {
+                Id = "image",
+                Path = path,
+                DisplayName = "image.png",
+                Kind = "file"
+            };
+            var config = new FenceConfig
+            {
+                Items = [item]
+            };
+            var vm = new FenceViewModel(config);
+
+            var removed = vm.RemoveItem("image");
+
+            Assert.True(removed);
+            Assert.Empty(config.Items);
+            Assert.Empty(vm.Items);
+            Assert.True(File.Exists(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void SetIconSize_UpdatesBackingConfigAndIconPixels()
     {
         var config = new FenceConfig();

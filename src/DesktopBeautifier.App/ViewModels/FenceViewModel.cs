@@ -202,6 +202,19 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         }
     }
 
+    public bool RemoveItem(string itemId)
+    {
+        var item = _config.Items.FirstOrDefault(item => item.Id == itemId);
+        if (item is null)
+        {
+            return false;
+        }
+
+        _config.Items.Remove(item);
+        Items.Remove(item);
+        return true;
+    }
+
     private void ApplySort()
     {
         if (SortMode == "manual")

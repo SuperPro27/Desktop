@@ -57,4 +57,36 @@ public sealed class MainViewModelTests
             File.Delete(file);
         }
     }
+
+    [Fact]
+    public void RemoveItem_RemovesItemFromMatchingFence()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "source",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Id = "item",
+                            Path = "C:/image.png",
+                            DisplayName = "image.png",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var removed = vm.RemoveItem("source", "item");
+
+        Assert.True(removed);
+        Assert.Empty(config.Fences[0].Items);
+        Assert.Empty(vm.Fences[0].Items);
+    }
 }

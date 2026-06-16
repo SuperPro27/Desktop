@@ -41,4 +41,10 @@ public sealed class MainViewModel
 
         Fences.Remove(fence);
     }
+
+    public bool RemoveItem(string fenceId, string itemId)
+    {
+        var fence = Fences.FirstOrDefault(item => item.Id == fenceId);
+        return fence?.RemoveItem(itemId) == true;
+    }
 }

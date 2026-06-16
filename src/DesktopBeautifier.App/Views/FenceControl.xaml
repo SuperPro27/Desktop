@@ -102,6 +102,8 @@
                                         Padding="6"
                                         CornerRadius="8"
                                         Background="#22000000"
+                                        PreviewMouseLeftButtonDown="OnItemMouseLeftButtonDown"
+                                        MouseMove="OnItemMouseMove"
                                         MouseLeftButtonUp="OnItemMouseLeftButtonUp"
                                         PreviewMouseRightButtonDown="OnItemMouseRightButtonDown">
                                     <StackPanel>
