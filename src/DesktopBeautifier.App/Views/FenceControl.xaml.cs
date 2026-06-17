@@ -115,6 +115,15 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
+        if (DesktopMouseInteraction.ShouldOpenFromMouseDown(e.ClickCount))
+        {
+            _suppressNextClick = true;
+            _dragItem = null;
+            _launcher.Open(item.Path);
+            e.Handled = true;
+            return;
+        }
+
         _itemDragStart = e.GetPosition(this);
         _dragItem = item;
         _suppressNextClick = false;
@@ -163,10 +172,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
-        if (e.ClickCount >= 2 && (sender as FrameworkElement)?.DataContext is FenceItemConfig item)
-        {
-            _launcher.Open(item.Path);
-        }
+        _dragItem = null;
     }
 
     private void OnItemMouseRightButtonDown(object sender, MouseButtonEventArgs e)

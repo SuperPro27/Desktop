@@ -2,9 +2,12 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Media;
+using System.Windows.Media.Media3D;
 using DesktopBeautifier.Models;
 using DesktopBeautifier.Services;
 using DesktopBeautifier.ViewModels;
+using DesktopBeautifier.Views;
 
 namespace DesktopBeautifier.App;
 
@@ -39,6 +42,15 @@ public partial class MainWindow : Window
     {
         if ((sender as FrameworkElement)?.DataContext is not FenceItemConfig item)
         {
+            return;
+        }
+
+        if (DesktopMouseInteraction.ShouldOpenFromMouseDown(e.ClickCount))
+        {
+            _suppressVirtualClick = true;
+            _virtualDragItem = null;
+            _launcher.Open(item.Path);
+            e.Handled = true;
             return;
         }
 
@@ -95,10 +107,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (e.ClickCount >= 2 && (sender as FrameworkElement)?.DataContext is FenceItemConfig item)
-        {
-            _launcher.Open(item.Path);
-        }
+        _virtualDragItem = null;
     }
 
     private void OnVirtualItemMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -120,8 +129,14 @@ public partial class MainWindow : Window
 
     private void OnDesktopSurfaceMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        if (ReferenceEquals(e.OriginalSource, DesktopSurface) &&
-            DataContext is MainViewModel viewModel)
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        var isInsideIcon = FindAncestor<FenceItemConfig>(e.OriginalSource as DependencyObject) is not null;
+        var isInsideFence = FindAncestor<FenceControl>(e.OriginalSource as DependencyObject) is not null;
+        if (DesktopMouseInteraction.ShouldClearSelection(isInsideIcon, isInsideFence))
         {
             viewModel.ClearSelection();
         }
@@ -222,6 +237,36 @@ public partial class MainWindow : Window
             UseShellExecute = true,
             Verb = "properties"
         });
+    }
+
+    private static object? FindAncestor<T>(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is T matchedElement)
+            {
+                return matchedElement;
+            }
+
+            if (source is FrameworkElement { DataContext: T matchedContext })
+            {
+                return matchedContext;
+            }
+
+            source = GetParent(source);
+        }
+
+        return null;
+    }
+
+    private static DependencyObject? GetParent(DependencyObject source)
+    {
+        if (source is FrameworkElement { Parent: DependencyObject logicalParent })
+        {
+            return logicalParent;
+        }
+
+        return source is Visual or Visual3D ? VisualTreeHelper.GetParent(source) : null;
     }
 
     private static bool TryGetDraggedFenceItem(System.Windows.DragEventArgs e, out string sourceFenceId, out string sourceItemId)
