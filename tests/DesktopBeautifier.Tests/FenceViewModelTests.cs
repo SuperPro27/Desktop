@@ -44,6 +44,41 @@ public sealed class FenceViewModelTests
     }
 
     [Fact]
+    public void AddItem_HidesUrlSuffixFromDisplayName()
+    {
+        var config = new FenceConfig();
+        var vm = new FenceViewModel(config);
+        var path = Path.Combine(Path.GetTempPath(), "Age of Wonders 4.url");
+
+        vm.AddItem(path);
+
+        Assert.Equal("Age of Wonders 4", config.Items[0].DisplayName);
+        Assert.Equal("Age of Wonders 4", vm.Items[0].DisplayName);
+    }
+
+    [Fact]
+    public void Constructor_NormalizesPersistedUrlDisplayName()
+    {
+        var config = new FenceConfig
+        {
+            Items =
+            [
+                new FenceItemConfig
+                {
+                    Path = "C:/Users/name/Desktop/Age of Wonders 4.url",
+                    DisplayName = "Age of Wonders 4.url",
+                    Kind = "file"
+                }
+            ]
+        };
+
+        var vm = new FenceViewModel(config);
+
+        Assert.Equal("Age of Wonders 4", config.Items[0].DisplayName);
+        Assert.Equal("Age of Wonders 4", vm.Items[0].DisplayName);
+    }
+
+    [Fact]
     public void RemoveItem_RemovesReferenceButKeepsOriginalFile()
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");

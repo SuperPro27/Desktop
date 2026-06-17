@@ -1,0 +1,11 @@
+using System.Windows;
+
+namespace DesktopBeautifier.Services;
+
+public readonly record struct DesktopWindowBounds(double Left, double Top, double Width, double Height)
+{
+    public static DesktopWindowBounds FromWorkArea(Rect workArea)
+    {
+        return new DesktopWindowBounds(workArea.Left, workArea.Top, workArea.Width, workArea.Height);
+    }
+}

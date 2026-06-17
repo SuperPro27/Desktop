@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using DesktopBeautifier.Models;
+using DesktopBeautifier.Services;
 
 namespace DesktopBeautifier.ViewModels;
 
@@ -151,7 +152,20 @@ public sealed class MainViewModel
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var item in scannedItems)
         {
-            if (fencedPaths.Contains(item.Path) || virtualPaths.Contains(item.Path))
+            if (fencedPaths.Contains(item.Path))
+            {
+                continue;
+            }
+
+            var existingItem = DesktopItems.FirstOrDefault(candidate =>
+                string.Equals(candidate.Path, item.Path, StringComparison.OrdinalIgnoreCase));
+            if (existingItem is not null)
+            {
+                changed |= UpdateItem(existingItem, item);
+                continue;
+            }
+
+            if (virtualPaths.Contains(item.Path))
             {
                 continue;
             }
@@ -171,6 +185,40 @@ public sealed class MainViewModel
         return changed;
     }
 
+    public bool ConstrainFences(double desktopWidth, double desktopHeight)
+    {
+        var changed = false;
+        foreach (var fence in Fences)
+        {
+            changed |= SetFenceBounds(fence, fence.X, fence.Y, fence.Width, fence.Height, desktopWidth, desktopHeight);
+        }
+
+        return changed;
+    }
+
+    public bool SetFenceBounds(
+        FenceViewModel fence,
+        double x,
+        double y,
+        double width,
+        double height,
+        double desktopWidth,
+        double desktopHeight)
+    {
+        var bounds = FenceBoundary.Clamp(x, y, width, height, desktopWidth, desktopHeight);
+        var changed =
+            Math.Abs(fence.X - bounds.X) >= 0.1 ||
+            Math.Abs(fence.Y - bounds.Y) >= 0.1 ||
+            Math.Abs(fence.Width - bounds.Width) >= 0.1 ||
+            Math.Abs(fence.Height - bounds.Height) >= 0.1;
+
+        fence.Width = bounds.Width;
+        fence.Height = bounds.Height;
+        fence.X = bounds.X;
+        fence.Y = bounds.Y;
+        return changed;
+    }
+
     private IEnumerable<FenceItemConfig> AllItems()
     {
         foreach (var item in DesktopItems)
@@ -187,5 +235,29 @@ public sealed class MainViewModel
     private static bool PathExists(string path)
     {
         return File.Exists(path) || Directory.Exists(path);
+    }
+
+    private static bool UpdateItem(FenceItemConfig target, FenceItemConfig source)
+    {
+        var changed = false;
+        if (!string.Equals(target.Kind, source.Kind, StringComparison.Ordinal))
+        {
+            target.Kind = source.Kind;
+            changed = true;
+        }
+
+        if (!string.Equals(target.DisplayName, source.DisplayName, StringComparison.Ordinal))
+        {
+            target.DisplayName = source.DisplayName;
+            changed = true;
+        }
+
+        if (!string.Equals(target.CoverImagePath, source.CoverImagePath, StringComparison.Ordinal))
+        {
+            target.CoverImagePath = source.CoverImagePath;
+            changed = true;
+        }
+
+        return changed;
     }
 }

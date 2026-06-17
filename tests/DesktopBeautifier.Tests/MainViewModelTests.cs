@@ -239,6 +239,32 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void SyncDesktopItems_UpdatesExistingShortcutDisplayName()
+    {
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Age of Wonders 4.url",
+            DisplayName = "Age of Wonders 4.url",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(new AppConfig(), [desktopItem]);
+
+        var changed = vm.SyncDesktopItems(
+        [
+            new FenceItemConfig
+            {
+                Path = "C:/Users/name/Desktop/Age of Wonders 4.url",
+                DisplayName = "Age of Wonders 4",
+                Kind = "file"
+            }
+        ]);
+
+        Assert.True(changed);
+        Assert.Equal("Age of Wonders 4", vm.DesktopItems[0].DisplayName);
+    }
+
+    [Fact]
     public void SyncDesktopItems_RemovesDeletedFenceItem()
     {
         var config = new AppConfig
@@ -376,5 +402,30 @@ public sealed class MainViewModelTests
         Assert.Empty(vm.Fences[0].Items);
         Assert.Single(vm.DesktopItems);
         Assert.Equal("virtual", vm.DesktopItems[0].Id);
+    }
+
+    [Fact]
+    public void ConstrainFences_SnapsSavedFenceIntoDesktop()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            X = -80,
+            Y = 760,
+            Width = 360,
+            Height = 240
+        };
+        var config = new AppConfig
+        {
+            Fences = [fenceConfig]
+        };
+        var vm = new MainViewModel(config);
+
+        var changed = vm.ConstrainFences(1200, 900);
+
+        Assert.True(changed);
+        Assert.Equal(0, fenceConfig.X);
+        Assert.Equal(660, fenceConfig.Y);
+        Assert.Equal(0, vm.Fences[0].X);
+        Assert.Equal(660, vm.Fences[0].Y);
     }
 }

@@ -7,8 +7,14 @@ public static class DesktopItemNames
     public static string FromPath(string path)
     {
         var fileName = Path.GetFileName(path);
-        return string.Equals(Path.GetExtension(fileName), ".lnk", StringComparison.OrdinalIgnoreCase)
+        return IsShortcutExtension(Path.GetExtension(fileName))
             ? Path.GetFileNameWithoutExtension(fileName)
             : fileName;
+    }
+
+    private static bool IsShortcutExtension(string extension)
+    {
+        return string.Equals(extension, ".lnk", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(extension, ".url", StringComparison.OrdinalIgnoreCase);
     }
 }

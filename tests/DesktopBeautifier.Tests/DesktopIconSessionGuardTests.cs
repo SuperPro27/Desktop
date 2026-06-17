@@ -43,6 +43,21 @@ public sealed class DesktopIconSessionGuardTests
         Assert.False(restored);
     }
 
+    [Fact]
+    public void Clear_DoesNotThrowWhenStateFileCannotBeDeleted()
+    {
+        var path = CreateTempStatePath();
+        File.WriteAllText(path, "hidden");
+        File.SetAttributes(path, FileAttributes.ReadOnly);
+        var guard = new DesktopIconSessionGuard(path);
+
+        var exception = Record.Exception(guard.Clear);
+
+        Assert.Null(exception);
+        File.SetAttributes(path, FileAttributes.Normal);
+        File.Delete(path);
+    }
+
     private static string CreateTempStatePath()
     {
         return Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.state");

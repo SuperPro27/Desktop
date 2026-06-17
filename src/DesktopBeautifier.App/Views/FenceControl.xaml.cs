@@ -41,8 +41,12 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         move = (_, args) =>
         {
             var current = args.GetPosition(window);
-            fence.X = originalX + current.X - start.X;
-            fence.Y = originalY + current.Y - start.Y;
+            window.SetFenceBounds(
+                fence,
+                originalX + current.X - start.X,
+                originalY + current.Y - start.Y,
+                fence.Width,
+                fence.Height);
         };
 
         up = (_, _) =>
@@ -247,9 +251,17 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     {
         if (DataContext is FenceViewModel fence)
         {
-            fence.Width += e.HorizontalChange;
-            fence.Height += e.VerticalChange;
-            (Window.GetWindow(this) as MainWindow)?.RequestSave();
+            var window = Window.GetWindow(this) as MainWindow;
+            if (window is not null)
+            {
+                window.SetFenceBounds(
+                    fence,
+                    fence.X,
+                    fence.Y,
+                    fence.Width + e.HorizontalChange,
+                    fence.Height + e.VerticalChange);
+                window.RequestSave();
+            }
         }
     }
 
@@ -352,10 +364,10 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     private void ShowFallbackItemMenu(string path)
     {
         var menu = new ContextMenu();
-        menu.Items.Add(CreateMenuItem("打开", () => _launcher.Open(path)));
-        menu.Items.Add(CreateMenuItem("打开文件位置", () => OpenContainingFolder(path)));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(CreateMenuItem("属性", () => OpenProperties(path)));
+        var labels = ShellFallbackMenuLabels.Create();
+        menu.Items.Add(CreateMenuItem(labels[0], () => _launcher.Open(path)));
+        menu.Items.Add(CreateMenuItem(labels[1], () => OpenContainingFolder(path)));
+        menu.Items.Add(CreateMenuItem(labels[2], () => OpenProperties(path)));
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
     }

@@ -1,0 +1,18 @@
+using DesktopBeautifier.Models;
+
+namespace DesktopBeautifier.Tests;
+
+public sealed class FenceItemConfigTests
+{
+    [Fact]
+    public void DisplayName_RaisesPropertyChanged()
+    {
+        var item = new FenceItemConfig { DisplayName = "old" };
+        var changedProperties = new List<string?>();
+        item.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        item.DisplayName = "new";
+
+        Assert.Contains(nameof(FenceItemConfig.DisplayName), changedProperties);
+    }
+}

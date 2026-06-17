@@ -27,9 +27,15 @@ public sealed class DesktopIconSessionGuard
 
     public void Clear()
     {
-        if (File.Exists(_statePath))
+        try
         {
-            File.Delete(_statePath);
+            if (File.Exists(_statePath))
+            {
+                File.Delete(_statePath);
+            }
+        }
+        catch
+        {
         }
     }
 

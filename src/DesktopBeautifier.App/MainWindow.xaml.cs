@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows.Threading;
 using DesktopBeautifier.Models;
 using DesktopBeautifier.Services;
 using DesktopBeautifier.ViewModels;
@@ -18,6 +19,8 @@ public partial class MainWindow : Window
     private readonly DebouncedAction _saveDebounced;
     private readonly DesktopScanner _desktopScanner;
     private readonly DesktopFolderWatcher _desktopFolderWatcher;
+    private readonly DesktopWindowLayer _desktopWindowLayer = new();
+    private readonly DispatcherTimer _desktopLayerMaintenanceTimer;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
     private System.Windows.Point _virtualDragStart;
@@ -33,12 +36,27 @@ public partial class MainWindow : Window
         _desktopScanner = desktopScanner;
         _saveDebounced = new DebouncedAction(TimeSpan.FromMilliseconds(500), () => _store.SaveAsync(_config));
         _desktopFolderWatcher = DesktopFolderWatcher.CreateDefault(SyncDesktopItemsFromWatcherAsync);
-        Width = SystemParameters.PrimaryScreenWidth;
-        Height = SystemParameters.PrimaryScreenHeight;
+        _desktopLayerMaintenanceTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(250)
+        };
+        _desktopLayerMaintenanceTimer.Tick += (_, _) => MaintainDesktopLayer();
+        var bounds = DesktopWindowBounds.FromWorkArea(SystemParameters.WorkArea);
+        Left = bounds.Left;
+        Top = bounds.Top;
+        Width = bounds.Width;
+        Height = bounds.Height;
+        if (viewModel.ConstrainFences(Width, Height))
+        {
+            RequestSave();
+        }
+
         DesktopSurface.AddHandler(
             UIElement.MouseLeftButtonDownEvent,
             new System.Windows.Input.MouseButtonEventHandler(OnDesktopSurfaceMouseLeftButtonDown),
             handledEventsToo: true);
+        SourceInitialized += OnSourceInitialized;
+        StateChanged += OnWindowStateChanged;
     }
 
     public void RequestSave()
@@ -103,6 +121,17 @@ public partial class MainWindow : Window
     public void SetDesktopDragSurfaceActive(bool isActive)
     {
         ApplyDesktopSurfaceBrush(isActive);
+    }
+
+    public bool SetFenceBounds(
+        FenceViewModel fence,
+        double x,
+        double y,
+        double width,
+        double height)
+    {
+        return DataContext is MainViewModel viewModel &&
+            viewModel.SetFenceBounds(fence, x, y, width, height, GetDesktopWidth(), GetDesktopHeight());
     }
 
     private void ApplyDesktopSurfaceBrush(bool isHitTestingEnabled)
@@ -209,9 +238,18 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        SourceInitialized -= OnSourceInitialized;
+        StateChanged -= OnWindowStateChanged;
+        _desktopLayerMaintenanceTimer.Stop();
         _desktopFolderWatcher.Dispose();
         _saveDebounced.Dispose();
         base.OnClosed(e);
+    }
+
+    private void OnSourceInitialized(object? sender, EventArgs e)
+    {
+        _desktopWindowLayer.AttachToDesktop(this);
+        _desktopLayerMaintenanceTimer.Start();
     }
 
     protected override void OnDeactivated(EventArgs e)
@@ -221,7 +259,29 @@ public partial class MainWindow : Window
             viewModel.ClearSelection();
         }
 
+        _desktopWindowLayer.PlaceBehindForegroundApplication(this);
         base.OnDeactivated(e);
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        if (!DesktopWindowStatePolicy.ShouldRestore(WindowState))
+        {
+            return;
+        }
+
+        WindowState = WindowState.Normal;
+        _desktopWindowLayer.BringAboveDesktop(this);
+    }
+
+    private void MaintainDesktopLayer()
+    {
+        if (DesktopWindowStatePolicy.ShouldRestore(WindowState))
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        _desktopWindowLayer.PlaceBehindForegroundApplication(this);
     }
 
     private void SelectItem(FenceItemConfig item)
@@ -260,13 +320,23 @@ public partial class MainWindow : Window
         return DataContext is MainViewModel viewModel && viewModel.SyncDesktopItems(_desktopScanner.Scan());
     }
 
+    private double GetDesktopWidth()
+    {
+        return ActualWidth > 0 ? ActualWidth : Width;
+    }
+
+    private double GetDesktopHeight()
+    {
+        return ActualHeight > 0 ? ActualHeight : Height;
+    }
+
     private void ShowFallbackItemMenu(string path)
     {
         var menu = new ContextMenu();
-        menu.Items.Add(CreateMenuItem("打开", () => _launcher.Open(path)));
-        menu.Items.Add(CreateMenuItem("打开文件位置", () => OpenContainingFolder(path)));
-        menu.Items.Add(new Separator());
-        menu.Items.Add(CreateMenuItem("属性", () => OpenProperties(path)));
+        var labels = ShellFallbackMenuLabels.Create();
+        menu.Items.Add(CreateMenuItem(labels[0], () => _launcher.Open(path)));
+        menu.Items.Add(CreateMenuItem(labels[1], () => OpenContainingFolder(path)));
+        menu.Items.Add(CreateMenuItem(labels[2], () => OpenProperties(path)));
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
     }

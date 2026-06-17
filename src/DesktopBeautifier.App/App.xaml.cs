@@ -1,4 +1,5 @@
 using System.Windows;
+using System.IO;
 using DesktopBeautifier.Models;
 using DesktopBeautifier.Services;
 using DesktopBeautifier.ViewModels;
@@ -32,37 +33,50 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        WriteStartupTrace("OnStartup begin");
         _singleInstanceGuard = SingleInstanceGuard.TryAcquire(SingleInstanceName);
+        WriteStartupTrace($"SingleInstance ownership={_singleInstanceGuard.HasOwnership}");
         if (!_singleInstanceGuard.HasOwnership)
         {
             Shutdown();
             return;
         }
 
+        WriteStartupTrace("Register recovery handlers");
         RegisterDesktopIconRecoveryHandlers();
+        WriteStartupTrace("Recover desktop icons if needed");
         _desktopIconSessionGuard.RecoverIfNeeded(() => _desktopIconVisibility.TrySetVisible(true));
 
+        WriteStartupTrace("Load config");
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
+        WriteStartupTrace("Config loaded");
         EnsureDefaultItems(config);
         var migrated = MigrateDesktopTakeoverConfig(config);
+        WriteStartupTrace("Scan desktop");
         var desktopScanner = DesktopScanner.CreateDefault();
         var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, desktopScanner.Scan()).ToList();
+        WriteStartupTrace($"Desktop scan completed count={desktopItems.Count}");
         if (migrated)
         {
             await store.SaveAsync(config);
         }
 
+        WriteStartupTrace("Create MainWindow");
         var viewModel = new MainViewModel(config, desktopItems);
         var window = new MainWindow(viewModel, store, config, desktopScanner);
         MainWindow = window;
         if (config.HideNativeDesktopIcons)
         {
+            WriteStartupTrace("Hide native desktop icons");
             HideNativeDesktopIcons();
         }
 
+        WriteStartupTrace("Setup tray icon");
         SetupTrayIcon(window, viewModel, config);
+        WriteStartupTrace("Show MainWindow");
         window.Show();
+        WriteStartupTrace("MainWindow shown");
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -216,5 +230,22 @@ public partial class App : System.Windows.Application
     private void OnSessionEnding(object sender, SessionEndingEventArgs e)
     {
         RestoreNativeDesktopIcons();
+    }
+
+    private static void WriteStartupTrace(string message)
+    {
+        try
+        {
+            var directory = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+                "DesktopBeautifier");
+            Directory.CreateDirectory(directory);
+            File.AppendAllText(
+                Path.Combine(directory, "startup-current.log"),
+                $"{DateTime.Now:O} {message}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
     }
 }

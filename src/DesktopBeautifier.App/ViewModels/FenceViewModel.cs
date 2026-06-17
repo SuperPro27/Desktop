@@ -13,6 +13,7 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     public FenceViewModel(FenceConfig config)
     {
         _config = config;
+        NormalizeDisplayNames();
         Items = new ObservableCollection<FenceItemConfig>(_config.Items);
     }
 
@@ -295,6 +296,18 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         }
 
         return DateTime.MinValue;
+    }
+
+    private void NormalizeDisplayNames()
+    {
+        foreach (var item in _config.Items)
+        {
+            var displayName = DesktopItemNames.FromPath(item.Path);
+            if (!string.Equals(item.DisplayName, displayName, StringComparison.Ordinal))
+            {
+                item.DisplayName = displayName;
+            }
+        }
     }
 
     private void OnPropertyChanged([CallerMemberName] string? propertyName = null)
