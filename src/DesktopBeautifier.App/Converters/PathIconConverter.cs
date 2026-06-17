@@ -31,7 +31,7 @@ public sealed class PathIconConverter : IValueConverter
 
     private static ImageSource? CreateImageSource(string path)
     {
-        using var icon = IconService.TryExtractIcon(path);
+        using var icon = IconService.TryExtractIcon(path, 128);
         if (icon is null)
         {
             return null;
@@ -41,7 +41,6 @@ public sealed class PathIconConverter : IValueConverter
             icon.Handle,
             System.Windows.Int32Rect.Empty,
             BitmapSizeOptions.FromWidthAndHeight(128, 128));
-        source.Freeze();
-        return source;
+        return IconImageNormalizer.Normalize(source, 128);
     }
 }
