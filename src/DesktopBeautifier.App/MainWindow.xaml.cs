@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
     private bool _suppressVirtualClick;
+    private bool _desktopSurfaceHitTestingEnabled;
 
     public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config)
     {
@@ -92,9 +93,20 @@ public partial class MainWindow : Window
         }
     }
 
+    public void SetDesktopSurfaceHitTestingEnabled(bool isEnabled)
+    {
+        _desktopSurfaceHitTestingEnabled = isEnabled;
+        ApplyDesktopSurfaceBrush(isEnabled);
+    }
+
     public void SetDesktopDragSurfaceActive(bool isActive)
     {
-        var brush = DesktopDragSurface.GetBrush(isActive);
+        ApplyDesktopSurfaceBrush(isActive || _desktopSurfaceHitTestingEnabled);
+    }
+
+    private void ApplyDesktopSurfaceBrush(bool isHitTestingEnabled)
+    {
+        var brush = DesktopDragSurface.GetBrush(isHitTestingEnabled);
         Background = brush;
         DesktopSurface.Background = brush;
     }

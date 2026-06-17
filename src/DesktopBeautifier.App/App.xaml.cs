@@ -36,6 +36,7 @@ public partial class App : System.Windows.Application
 
         SetupTrayIcon(window, viewModel, config);
         window.Show();
+        window.SetDesktopSurfaceHitTestingEnabled(DesktopWindowHost.TryAttachToDesktop(window));
     }
 
     protected override void OnExit(ExitEventArgs e)
