@@ -81,9 +81,29 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnDesktopSurfacePreviewDragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        HandleDesktopSurfaceDragOver(e);
+    }
+
+    private void OnDesktopSurfacePreviewDrop(object sender, System.Windows.DragEventArgs e)
+    {
+        HandleDesktopSurfaceDrop(e);
+    }
+
     private void OnDesktopSurfaceDragOver(object sender, System.Windows.DragEventArgs e)
     {
-        if (!HasFenceItemData(e))
+        HandleDesktopSurfaceDragOver(e);
+    }
+
+    private void OnDesktopSurfaceDrop(object sender, System.Windows.DragEventArgs e)
+    {
+        HandleDesktopSurfaceDrop(e);
+    }
+
+    private void HandleDesktopSurfaceDragOver(System.Windows.DragEventArgs e)
+    {
+        if (!DesktopDropTarget.ShouldHandle(e.OriginalSource, e.Data))
         {
             return;
         }
@@ -92,9 +112,10 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void OnDesktopSurfaceDrop(object sender, System.Windows.DragEventArgs e)
+    private void HandleDesktopSurfaceDrop(System.Windows.DragEventArgs e)
     {
-        if (!TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) ||
+        if (!DesktopDropTarget.ShouldHandle(e.OriginalSource, e.Data) ||
+            !TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) ||
             DataContext is not MainViewModel viewModel)
         {
             return;
@@ -112,12 +133,6 @@ public partial class MainWindow : Window
     {
         _saveDebounced.Dispose();
         base.OnClosed(e);
-    }
-
-    private static bool HasFenceItemData(System.Windows.DragEventArgs e)
-    {
-        return e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat) &&
-            e.Data.GetDataPresent(FenceDragData.SourceItemIdFormat);
     }
 
     private static bool TryGetDraggedFenceItem(System.Windows.DragEventArgs e, out string sourceFenceId, out string sourceItemId)

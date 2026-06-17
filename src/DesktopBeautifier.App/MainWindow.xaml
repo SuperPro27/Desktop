@@ -30,6 +30,8 @@
     <Canvas x:Name="DesktopSurface"
             AllowDrop="True"
             Background="Transparent"
+            PreviewDragOver="OnDesktopSurfacePreviewDragOver"
+            PreviewDrop="OnDesktopSurfacePreviewDrop"
             DragOver="OnDesktopSurfaceDragOver"
             Drop="OnDesktopSurfaceDrop">
         <ItemsControl Canvas.Left="28"
