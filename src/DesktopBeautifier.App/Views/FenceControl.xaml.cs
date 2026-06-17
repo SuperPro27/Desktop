@@ -138,11 +138,20 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
 
         _suppressNextClick = true;
-        System.Windows.DragDrop.DoDragDrop(
-            dragSource,
-            FenceDragData.CreateFenceItemData(_dragItem, fence.Id),
-            System.Windows.DragDropEffects.Move);
-        _dragItem = null;
+        var window = Window.GetWindow(this) as MainWindow;
+        window?.SetDesktopDragSurfaceActive(true);
+        try
+        {
+            System.Windows.DragDrop.DoDragDrop(
+                dragSource,
+                FenceDragData.CreateFenceItemData(_dragItem, fence.Id),
+                System.Windows.DragDropEffects.Move);
+        }
+        finally
+        {
+            window?.SetDesktopDragSurfaceActive(false);
+            _dragItem = null;
+        }
     }
 
     private void OnItemMouseLeftButtonUp(object sender, MouseButtonEventArgs e)

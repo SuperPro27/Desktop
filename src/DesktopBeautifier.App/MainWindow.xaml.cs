@@ -60,11 +60,26 @@ public partial class MainWindow : Window
         }
 
         _suppressVirtualClick = true;
-        System.Windows.DragDrop.DoDragDrop(
-            dragSource,
-            FenceDragData.CreateVirtualDesktopItemData(_virtualDragItem),
-            System.Windows.DragDropEffects.Move);
-        _virtualDragItem = null;
+        SetDesktopDragSurfaceActive(true);
+        try
+        {
+            System.Windows.DragDrop.DoDragDrop(
+                dragSource,
+                FenceDragData.CreateVirtualDesktopItemData(_virtualDragItem),
+                System.Windows.DragDropEffects.Move);
+        }
+        finally
+        {
+            SetDesktopDragSurfaceActive(false);
+            _virtualDragItem = null;
+        }
+    }
+
+    public void SetDesktopDragSurfaceActive(bool isActive)
+    {
+        var brush = DesktopDragSurface.GetBrush(isActive);
+        Background = brush;
+        DesktopSurface.Background = brush;
     }
 
     private void OnVirtualItemMouseLeftButtonUp(object sender, System.Windows.Input.MouseButtonEventArgs e)

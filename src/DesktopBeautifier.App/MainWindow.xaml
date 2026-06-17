@@ -6,7 +6,7 @@
         WindowStyle="None"
         AllowsTransparency="True"
         AllowDrop="True"
-        Background="#01000000"
+        Background="Transparent"
         ShowInTaskbar="False"
         Topmost="False"
         ResizeMode="NoResize"
@@ -32,7 +32,7 @@
     </Window.Resources>
     <Canvas x:Name="DesktopSurface"
             AllowDrop="True"
-            Background="#01000000"
+            Background="Transparent"
             PreviewDragOver="OnDesktopSurfacePreviewDragOver"
             PreviewDrop="OnDesktopSurfacePreviewDrop"
             DragOver="OnDesktopSurfaceDragOver"
