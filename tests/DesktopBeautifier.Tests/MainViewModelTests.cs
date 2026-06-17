@@ -110,6 +110,196 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void RemoveItemByPath_RemovesMatchingVirtualAndFenceItems()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "source",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Id = "fence-item",
+                            Path = "C:/Users/name/Desktop/Fork.lnk",
+                            DisplayName = "Fork",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(config, [desktopItem]);
+
+        var removed = vm.RemoveItemByPath("C:/Users/name/Desktop/Fork.lnk");
+
+        Assert.True(removed);
+        Assert.Empty(vm.DesktopItems);
+        Assert.Empty(vm.Fences[0].Items);
+        Assert.Empty(config.Fences[0].Items);
+    }
+
+    [Fact]
+    public void SyncDesktopItems_RemovesDeletedVirtualDesktopItem()
+    {
+        var config = new AppConfig();
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(config, [desktopItem]);
+
+        var changed = vm.SyncDesktopItems([]);
+
+        Assert.True(changed);
+        Assert.Empty(vm.DesktopItems);
+    }
+
+    [Fact]
+    public void SyncDesktopItems_AddsNewDesktopItemOutsideFences()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Path = "C:/Users/name/Desktop/Fork.lnk",
+                            DisplayName = "Fork",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var changed = vm.SyncDesktopItems(
+        [
+            new FenceItemConfig
+            {
+                Path = "C:/Users/name/Desktop/Fork.lnk",
+                DisplayName = "Fork",
+                Kind = "file"
+            },
+            new FenceItemConfig
+            {
+                Path = "C:/Users/name/Desktop/Cursor.lnk",
+                DisplayName = "Cursor",
+                Kind = "file"
+            }
+        ]);
+
+        Assert.True(changed);
+        var desktopItem = Assert.Single(vm.DesktopItems);
+        Assert.Equal("C:/Users/name/Desktop/Cursor.lnk", desktopItem.Path);
+    }
+
+    [Fact]
+    public void SyncDesktopItems_ReturnsFalseWithoutChanges()
+    {
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(new AppConfig(), [desktopItem]);
+
+        var changed = vm.SyncDesktopItems(
+        [
+            new FenceItemConfig
+            {
+                Path = "C:/Users/name/Desktop/Fork.lnk",
+                DisplayName = "Fork",
+                Kind = "file"
+            }
+        ]);
+
+        Assert.False(changed);
+        Assert.Single(vm.DesktopItems);
+    }
+
+    [Fact]
+    public void SyncDesktopItems_RemovesDeletedFenceItem()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "source",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Id = "fence-item",
+                            Path = "C:/Users/name/Desktop/Deleted.lnk",
+                            DisplayName = "Deleted",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var changed = vm.SyncDesktopItems([]);
+
+        Assert.True(changed);
+        Assert.Empty(vm.Fences[0].Items);
+        Assert.Empty(config.Fences[0].Items);
+    }
+
+    [Fact]
+    public void SyncDesktopItems_RenameRemovesOldPathAndAddsNewPath()
+    {
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "old",
+            Path = "C:/Users/name/Desktop/Old.lnk",
+            DisplayName = "Old",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(new AppConfig(), [desktopItem]);
+
+        var changed = vm.SyncDesktopItems(
+        [
+            new FenceItemConfig
+            {
+                Id = "new",
+                Path = "C:/Users/name/Desktop/New.lnk",
+                DisplayName = "New",
+                Kind = "file"
+            }
+        ]);
+
+        Assert.True(changed);
+        var item = Assert.Single(vm.DesktopItems);
+        Assert.Equal("C:/Users/name/Desktop/New.lnk", item.Path);
+        Assert.Equal("New", item.DisplayName);
+    }
+
+    [Fact]
     public void MoveItemToDesktop_RemovesFenceItemAndRestoresVirtualDesktopItem()
     {
         var config = new AppConfig
@@ -143,5 +333,48 @@ public sealed class MainViewModelTests
         Assert.NotEqual("item", desktopItem.Id);
         Assert.Equal("C:/Users/name/Desktop/Madoka.url", desktopItem.Path);
         Assert.Equal("Madoka", desktopItem.DisplayName);
+    }
+
+    [Fact]
+    public void MoveItemToDesktop_DoesNotDuplicateExistingVirtualDesktopItem()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "source",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Id = "item",
+                            Path = "C:/Users/name/Desktop/Fork.lnk",
+                            DisplayName = "Fork",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(
+            config,
+            [
+                new FenceItemConfig
+                {
+                    Id = "virtual",
+                    Path = "C:/Users/name/Desktop/Fork.lnk",
+                    DisplayName = "Fork",
+                    Kind = "file"
+                }
+            ]);
+
+        var moved = vm.MoveItemToDesktop("source", "item");
+
+        Assert.True(moved);
+        Assert.Empty(vm.Fences[0].Items);
+        Assert.Single(vm.DesktopItems);
+        Assert.Equal("virtual", vm.DesktopItems[0].Id);
     }
 }

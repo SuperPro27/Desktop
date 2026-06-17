@@ -5,11 +5,15 @@ namespace DesktopBeautifier.Tests;
 public sealed class DesktopDragSurfaceTests
 {
     [Fact]
-    public void GetBrush_ReturnsTransparentWhenHitTestingIsDisabled()
+    public void GetBrush_ReturnsHitTestableBrushWhenHitTestingIsDisabled()
     {
-        var brush = DesktopDragSurface.GetBrush(isHitTestingEnabled: false);
+        var brush = Assert.IsType<System.Windows.Media.SolidColorBrush>(
+            DesktopDragSurface.GetBrush(isHitTestingEnabled: false));
 
-        Assert.Same(System.Windows.Media.Brushes.Transparent, brush);
+        Assert.Equal(1, brush.Color.A);
+        Assert.Equal(0, brush.Color.R);
+        Assert.Equal(0, brush.Color.G);
+        Assert.Equal(0, brush.Color.B);
     }
 
     [Fact]

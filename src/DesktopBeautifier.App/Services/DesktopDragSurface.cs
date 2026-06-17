@@ -8,7 +8,7 @@ public static class DesktopDragSurface
 
     public static System.Windows.Media.Brush GetBrush(bool isHitTestingEnabled)
     {
-        return isHitTestingEnabled ? ActiveBrush : System.Windows.Media.Brushes.Transparent;
+        return ActiveBrush;
     }
 
     private static System.Windows.Media.Brush CreateActiveBrush()

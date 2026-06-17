@@ -4,34 +4,61 @@ using DesktopBeautifier.Services;
 using DesktopBeautifier.ViewModels;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
+using Microsoft.Win32;
+using System.Windows.Threading;
 
 namespace DesktopBeautifier.App;
 
 public partial class App : System.Windows.Application
 {
+    private const string SingleInstanceName = @"Local\DesktopBeautifier.App";
     private Forms.NotifyIcon? _trayIcon;
+    private SingleInstanceGuard? _singleInstanceGuard;
     private readonly DesktopIconVisibilityService _desktopIconVisibility = new();
+    private readonly DesktopIconSessionGuard _desktopIconSessionGuard = DesktopIconSessionGuard.CreateDefault();
+    private readonly DesktopIconRecoveryController _desktopIconRecovery;
+    private readonly DispatcherTimer _desktopIconRecoveryTimer;
+
+    public App()
+    {
+        _desktopIconRecovery = new DesktopIconRecoveryController(ApplyHiddenNativeDesktopIcons);
+        _desktopIconRecoveryTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(5)
+        };
+        _desktopIconRecoveryTimer.Tick += (_, _) => _desktopIconRecovery.Tick();
+    }
 
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        _singleInstanceGuard = SingleInstanceGuard.TryAcquire(SingleInstanceName);
+        if (!_singleInstanceGuard.HasOwnership)
+        {
+            Shutdown();
+            return;
+        }
+
+        RegisterDesktopIconRecoveryHandlers();
+        _desktopIconSessionGuard.RecoverIfNeeded(() => _desktopIconVisibility.TrySetVisible(true));
 
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
         EnsureDefaultItems(config);
         var migrated = MigrateDesktopTakeoverConfig(config);
-        var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, DesktopScanner.CreateDefault().Scan()).ToList();
+        var desktopScanner = DesktopScanner.CreateDefault();
+        var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, desktopScanner.Scan()).ToList();
         if (migrated)
         {
             await store.SaveAsync(config);
         }
 
         var viewModel = new MainViewModel(config, desktopItems);
-        var window = new MainWindow(viewModel, store, config);
+        var window = new MainWindow(viewModel, store, config, desktopScanner);
         MainWindow = window;
         if (config.HideNativeDesktopIcons)
         {
-            _desktopIconVisibility.TrySetVisible(false);
+            HideNativeDesktopIcons();
         }
 
         SetupTrayIcon(window, viewModel, config);
@@ -40,8 +67,14 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs e)
     {
-        _desktopIconVisibility.TrySetVisible(true);
+        if (_singleInstanceGuard?.HasOwnership == true)
+        {
+            RestoreNativeDesktopIcons();
+            UnregisterDesktopIconRecoveryHandlers();
+        }
+
         _trayIcon?.Dispose();
+        _singleInstanceGuard?.Dispose();
         base.OnExit(e);
     }
 
@@ -97,7 +130,15 @@ public partial class App : System.Windows.Application
             Dispatcher.Invoke(() =>
             {
                 config.HideNativeDesktopIcons = hideDesktopIconsItem.Checked;
-                _desktopIconVisibility.TrySetVisible(!config.HideNativeDesktopIcons);
+                if (config.HideNativeDesktopIcons)
+                {
+                    HideNativeDesktopIcons();
+                }
+                else
+                {
+                    RestoreNativeDesktopIcons();
+                }
+
                 window.RequestSave();
             });
         };
@@ -110,5 +151,70 @@ public partial class App : System.Windows.Application
             ContextMenuStrip = menu,
             Visible = true
         };
+    }
+
+    private void RegisterDesktopIconRecoveryHandlers()
+    {
+        DispatcherUnhandledException += OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException += OnUnhandledException;
+        AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
+        SystemEvents.SessionEnding += OnSessionEnding;
+    }
+
+    private void UnregisterDesktopIconRecoveryHandlers()
+    {
+        DispatcherUnhandledException -= OnDispatcherUnhandledException;
+        AppDomain.CurrentDomain.UnhandledException -= OnUnhandledException;
+        AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+        SystemEvents.SessionEnding -= OnSessionEnding;
+    }
+
+    private void HideNativeDesktopIcons()
+    {
+        _desktopIconRecovery.Enable();
+        _desktopIconRecoveryTimer.Start();
+        ApplyHiddenNativeDesktopIcons();
+    }
+
+    private void ApplyHiddenNativeDesktopIcons()
+    {
+        if (_desktopIconVisibility.TrySetVisible(false))
+        {
+            _desktopIconSessionGuard.MarkHidden();
+        }
+    }
+
+    private void RestoreNativeDesktopIcons()
+    {
+        _desktopIconRecovery.Disable();
+        _desktopIconRecoveryTimer.Stop();
+        try
+        {
+            _desktopIconVisibility.TrySetVisible(true);
+            _desktopIconSessionGuard.Clear();
+        }
+        catch
+        {
+        }
+    }
+
+    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    {
+        RestoreNativeDesktopIcons();
+    }
+
+    private void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
+    {
+        RestoreNativeDesktopIcons();
+    }
+
+    private void OnProcessExit(object? sender, EventArgs e)
+    {
+        RestoreNativeDesktopIcons();
+    }
+
+    private void OnSessionEnding(object sender, SessionEndingEventArgs e)
+    {
+        RestoreNativeDesktopIcons();
     }
 }

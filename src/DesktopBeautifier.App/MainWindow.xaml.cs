@@ -16,21 +16,29 @@ public partial class MainWindow : Window
     private readonly ConfigStore _store;
     private readonly AppConfig _config;
     private readonly DebouncedAction _saveDebounced;
+    private readonly DesktopScanner _desktopScanner;
+    private readonly DesktopFolderWatcher _desktopFolderWatcher;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
     private bool _suppressVirtualClick;
 
-    public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config)
+    public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config, DesktopScanner desktopScanner)
     {
         InitializeComponent();
         DataContext = viewModel;
         _store = store;
         _config = config;
+        _desktopScanner = desktopScanner;
         _saveDebounced = new DebouncedAction(TimeSpan.FromMilliseconds(500), () => _store.SaveAsync(_config));
+        _desktopFolderWatcher = DesktopFolderWatcher.CreateDefault(SyncDesktopItemsFromWatcherAsync);
         Width = SystemParameters.PrimaryScreenWidth;
         Height = SystemParameters.PrimaryScreenHeight;
+        DesktopSurface.AddHandler(
+            UIElement.MouseLeftButtonDownEvent,
+            new System.Windows.Input.MouseButtonEventHandler(OnDesktopSurfaceMouseLeftButtonDown),
+            handledEventsToo: true);
     }
 
     public void RequestSave()
@@ -126,7 +134,11 @@ public partial class MainWindow : Window
         e.Handled = true;
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        if (!_shellContextMenu.TryShow(item.Path, this, screenPoint))
+        if (_shellContextMenu.TryShow(item.Path, this, screenPoint))
+        {
+            ScheduleDesktopSync(item.Path);
+        }
+        else
         {
             ShowFallbackItemMenu(item.Path);
         }
@@ -197,6 +209,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _desktopFolderWatcher.Dispose();
         _saveDebounced.Dispose();
         base.OnClosed(e);
     }
@@ -217,6 +230,34 @@ public partial class MainWindow : Window
         {
             viewModel.SelectItem(item);
         }
+    }
+
+    public void ScheduleDesktopSync(string changedPath)
+    {
+        Dispatcher.InvokeAsync(async () =>
+        {
+            await Task.Delay(300);
+            if (SyncDesktopItemsFromScanner())
+            {
+                RequestSave();
+            }
+        });
+    }
+
+    private async Task SyncDesktopItemsFromWatcherAsync()
+    {
+        await Dispatcher.InvokeAsync(() =>
+        {
+            if (SyncDesktopItemsFromScanner())
+            {
+                RequestSave();
+            }
+        });
+    }
+
+    private bool SyncDesktopItemsFromScanner()
+    {
+        return DataContext is MainViewModel viewModel && viewModel.SyncDesktopItems(_desktopScanner.Scan());
     }
 
     private void ShowFallbackItemMenu(string path)

@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>桌面分区工具 MVP 草图</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101316;
+      --panel: rgba(22, 28, 32, 0.76);
+      --panel-strong: rgba(24, 31, 36, 0.92);
+      --line: rgba(255, 255, 255, 0.16);
+      --text: #f1f5f7;
+      --muted: #9aa7ad;
+      --accent: #65d6ad;
+      --accent-2: #80b7ff;
+      --warn: #f3c969;
+      --shadow: 0 18px 70px rgba(0, 0, 0, 0.34);
+      font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at 12% 8%, rgba(101, 214, 173, 0.18), transparent 24%),
+        linear-gradient(135deg, #172029 0%, #111418 42%, #18201d 100%);
+      color: var(--text);
+    }
+
+    .page {
+      width: min(1360px, calc(100vw - 40px));
+      margin: 0 auto;
+      padding: 28px 0 34px;
+    }
+
+    header {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 18px;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: 0;
+    }
+
+    .lead {
+      max-width: 720px;
+      margin: 0;
+      color: var(--muted);
+      font-size: 15px;
+      line-height: 1.65;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 7px 12px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.07);
+      color: #dce7eb;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(640px, 1fr) 360px;
+      gap: 18px;
+      align-items: stretch;
+    }
+
+    .desktop {
+      position: relative;
+      overflow: hidden;
+      min-height: 670px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px;
+      background:
+        linear-gradient(rgba(10, 13, 16, 0.1), rgba(10, 13, 16, 0.42)),
+        url("https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1600&q=80");
+      background-size: cover;
+      background-position: center;
+      box-shadow: var(--shadow);
+    }
+
+    .taskbar {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      height: 54px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 18px;
+      background: rgba(18, 22, 25, 0.78);
+      border-top: 1px solid rgba(255, 255, 255, 0.14);
+      backdrop-filter: blur(18px);
+    }
+
+    .start {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #65d6ad, #80b7ff);
+    }
+
+    .search {
+      width: 190px;
+      height: 32px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.14);
+    }
+
+    .tray {
+      margin-left: auto;
+      color: rgba(255, 255, 255, 0.74);
+      font-size: 12px;
+    }
+
+    .fence {
+      position: absolute;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      border-radius: 8px;
+      background: var(--panel);
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.22);
+      backdrop-filter: blur(18px);
+    }
+
+    .fence.active {
+      outline: 2px solid rgba(101, 214, 173, 0.52);
+    }
+
+    .fence-title {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 34px;
+      padding: 0 10px 0 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .fence-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.34);
+    }
+
+    .icons {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(56px, 1fr));
+      gap: 12px 10px;
+      padding: 14px 12px 16px;
+    }
+
+    .icon {
+      min-width: 0;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 11px;
+      line-height: 1.25;
+    }
+
+    .glyph {
+      width: 34px;
+      height: 34px;
+      margin: 0 auto 6px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(198, 219, 226, 0.74));
+      box-shadow: inset 0 -8px 16px rgba(0, 0, 0, 0.12);
+    }
+
+    .glyph.folder {
+      background: linear-gradient(135deg, #f3c969, #f0a84a);
+    }
+
+    .glyph.app {
+      background: linear-gradient(135deg, #80b7ff, #6479e8);
+    }
+
+    .glyph.doc {
+      background: linear-gradient(135deg, #e9f1f4, #a9c4cf);
+    }
+
+    .fence.work {
+      top: 42px;
+      left: 42px;
+      width: 385px;
+      min-height: 250px;
+    }
+
+    .fence.quick {
+      top: 330px;
+      left: 42px;
+      width: 385px;
+      min-height: 180px;
+    }
+
+    .fence.media {
+      top: 78px;
+      right: 44px;
+      width: 330px;
+      min-height: 205px;
+    }
+
+    .collapsed {
+      top: 315px;
+      right: 44px;
+      width: 330px;
+      height: 38px;
+      overflow: hidden;
+      background: rgba(22, 28, 32, 0.66);
+    }
+
+    .hint {
+      position: absolute;
+      right: 44px;
+      bottom: 78px;
+      max-width: 330px;
+      padding: 12px 14px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 8px;
+      background: rgba(8, 12, 14, 0.46);
+      backdrop-filter: blur(14px);
+      color: rgba(255, 255, 255, 0.78);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .side {
+      display: grid;
+      gap: 14px;
+    }
+
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--panel-strong);
+      box-shadow: var(--shadow);
+    }
+
+    .panel h2 {
+      margin: 0;
+      padding: 15px 16px 12px;
+      border-bottom: 1px solid var(--line);
+      font-size: 16px;
+      letter-spacing: 0;
+    }
+
+    .panel-body {
+      padding: 14px 16px 16px;
+    }
+
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      min-height: 38px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      color: #dce7eb;
+      font-size: 13px;
+    }
+
+    .row:last-child {
+      border-bottom: 0;
+    }
+
+    .switch {
+      width: 38px;
+      height: 22px;
+      padding: 3px;
+      border-radius: 999px;
+      background: rgba(101, 214, 173, 0.34);
+    }
+
+    .switch::after {
+      content: "";
+      display: block;
+      width: 16px;
+      height: 16px;
+      margin-left: auto;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    .slider {
+      width: 112px;
+      height: 4px;
+      border-radius: 999px;
+      background: linear-gradient(90deg, var(--accent) 70%, rgba(255, 255, 255, 0.16) 70%);
+    }
+
+    .pillbar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .pill {
+      min-height: 30px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #dce7eb;
+      font-size: 12px;
+      display: grid;
+      place-items: center;
+    }
+
+    .pill.on {
+      border-color: rgba(101, 214, 173, 0.5);
+      background: rgba(101, 214, 173, 0.14);
+      color: #e9fff7;
+    }
+
+    .steps {
+      margin: 0;
+      padding-left: 18px;
+      color: var(--muted);
+      font-size: 13px;
+      line-height: 1.7;
+    }
+
+    .choice {
+      display: grid;
+      gap: 10px;
+    }
+
+    .choice-card {
+      padding: 12px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.07);
+    }
+
+    .choice-card strong {
+      display: block;
+      margin-bottom: 4px;
+      color: #f5fafb;
+      font-size: 13px;
+    }
+
+    .choice-card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    @media (max-width: 1050px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      .desktop {
+        min-height: 620px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header>
+      <div>
+        <h1>第一版方向：独立桌面分区层</h1>
+        <p class="lead">这个原型不直接接管 Explorer 的真实图标位置，而是在桌面上放置半透明分区窗口，读取桌面文件并允许拖入快捷方式、文件夹和常用项目。</p>
+      </div>
+      <div class="badge">MVP 目标：稳定、可用、可逐步升级</div>
+    </header>
+
+    <section class="layout">
+      <div class="desktop" aria-label="桌面效果预览">
+        <article class="fence work active">
+          <div class="fence-title">
+            <span>工作项目</span>
+            <span class="fence-actions"><i class="dot"></i><i class="dot"></i><i class="dot"></i></span>
+          </div>
+          <div class="icons">
+            <div class="icon"><div class="glyph folder"></div><span>客户资料</span></div>
+            <div class="icon"><div class="glyph doc"></div><span>报价单</span></div>
+            <div class="icon"><div class="glyph app"></div><span>VS Code</span></div>
+            <div class="icon"><div class="glyph folder"></div><span>项目文件</span></div>
+            <div class="icon"><div class="glyph doc"></div><span>会议纪要</span></div>
+            <div class="icon"><div class="glyph app"></div><span>终端</span></div>
+            <div class="icon"><div class="glyph folder"></div><span>素材库</span></div>
+            <div class="icon"><div class="glyph doc"></div><span>计划表</span></div>
+          </div>
+        </article>
+
+        <article class="fence quick">
+          <div class="fence-title">
+            <span>快捷启动</span>
+            <span class="fence-actions"><i class="dot"></i><i class="dot"></i></span>
+          </div>
+          <div class="icons">
+            <div class="icon"><div class="glyph app"></div><span>浏览器</span></div>
+            <div class="icon"><div class="glyph app"></div><span>微信</span></div>
+            <div class="icon"><div class="glyph app"></div><span>截图</span></div>
+            <div class="icon"><div class="glyph app"></div><span>音乐</span></div>
+          </div>
+        </article>
+
+        <article class="fence media">
+          <div class="fence-title">
+            <span>下载与临时文件</span>
+            <span class="fence-actions"><i class="dot"></i><i class="dot"></i></span>
+          </div>
+          <div class="icons">
+            <div class="icon"><div class="glyph folder"></div><span>下载</span></div>
+            <div class="icon"><div class="glyph doc"></div><span>安装包</span></div>
+            <div class="icon"><div class="glyph doc"></div><span>截图</span></div>
+            <div class="icon"><div class="glyph folder"></div><span>待整理</span></div>
+          </div>
+        </article>
+
+        <article class="fence collapsed">
+          <div class="fence-title">
+            <span>游戏与娱乐</span>
+            <span>已折叠</span>
+          </div>
+        </article>
+
+        <div class="hint">交互重点：拖动标题栏移动分区，拖动边缘缩放，双击标题折叠，双击桌面隐藏/显示全部分区。</div>
+
+        <div class="taskbar">
+          <div class="start"></div>
+          <div class="search"></div>
+          <div class="tray">21:36　网络　音量　电源</div>
+        </div>
+      </div>
+
+      <aside class="side">
+        <section class="panel">
+          <h2>设置面板</h2>
+          <div class="panel-body">
+            <div class="pillbar">
+              <div class="pill on">分区</div>
+              <div class="pill">外观</div>
+              <div class="pill">规则</div>
+            </div>
+            <div class="row"><span>开机启动</span><span class="switch"></span></div>
+            <div class="row"><span>桌面双击隐藏</span><span class="switch"></span></div>
+            <div class="row"><span>自动吸附边缘</span><span class="switch"></span></div>
+            <div class="row"><span>背景透明度</span><span class="slider"></span></div>
+            <div class="row"><span>毛玻璃强度</span><span class="slider"></span></div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>三种路线</h2>
+          <div class="panel-body choice">
+            <div class="choice-card">
+              <strong>推荐：独立分区层</strong>
+              <p>先做稳定可用的桌面悬浮分区，支持桌面文件镜像、拖放、布局保存。</p>
+            </div>
+            <div class="choice-card">
+              <strong>进阶：Shell 同步</strong>
+              <p>读取更多真实桌面状态，处理 Explorer 重启、多显示器和 DPI。</p>
+            </div>
+            <div class="choice-card">
+              <strong>高风险：接管真实图标</strong>
+              <p>最像 Fences，但容易受 Windows 版本和 Explorer 行为影响。</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h2>第一版验收</h2>
+          <div class="panel-body">
+            <ol class="steps">
+              <li>能创建、移动、缩放、折叠分区。</li>
+              <li>能把桌面文件和快捷方式放进分区。</li>
+              <li>重启应用后恢复布局。</li>
+              <li>支持透明度、标题、主题基础设置。</li>
+              <li>不破坏 Windows 原桌面图标。</li>
+            </ol>
+          </div>
+        </section>
+      </aside>
+    </section>
+  </main>
+</body>
+</html>

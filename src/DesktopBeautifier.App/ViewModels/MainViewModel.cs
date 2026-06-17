@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.IO;
 using DesktopBeautifier.Models;
 
 namespace DesktopBeautifier.ViewModels;
@@ -94,6 +95,82 @@ public sealed class MainViewModel
         return item is not null && DesktopItems.Remove(item);
     }
 
+    public bool RemoveItemByPath(string path)
+    {
+        var removed = false;
+        foreach (var item in DesktopItems.Where(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            removed |= DesktopItems.Remove(item);
+        }
+
+        foreach (var fence in Fences)
+        {
+            var matchingItems = fence.Items
+                .Where(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase))
+                .Select(item => item.Id)
+                .ToList();
+            foreach (var itemId in matchingItems)
+            {
+                removed |= fence.RemoveItem(itemId);
+            }
+        }
+
+        return removed;
+    }
+
+    public bool SyncDesktopItems(IEnumerable<FenceItemConfig> scannedDesktopItems)
+    {
+        var changed = false;
+        var scannedItems = scannedDesktopItems.ToList();
+        var scannedPaths = scannedItems
+            .Select(item => item.Path)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var fencedPaths = Fences
+            .SelectMany(fence => fence.Items)
+            .Select(item => item.Path)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in DesktopItems.Where(item => !scannedPaths.Contains(item.Path) || fencedPaths.Contains(item.Path)).ToList())
+        {
+            changed |= DesktopItems.Remove(item);
+        }
+
+        foreach (var fence in Fences)
+        {
+            foreach (var item in fence.Items
+                .Where(item => !scannedPaths.Contains(item.Path) && !PathExists(item.Path))
+                .Select(item => item.Id)
+                .ToList())
+            {
+                changed |= fence.RemoveItem(item);
+            }
+        }
+
+        var virtualPaths = DesktopItems
+            .Select(item => item.Path)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in scannedItems)
+        {
+            if (fencedPaths.Contains(item.Path) || virtualPaths.Contains(item.Path))
+            {
+                continue;
+            }
+
+            DesktopItems.Add(new FenceItemConfig
+            {
+                Id = item.Id,
+                Kind = item.Kind,
+                Path = item.Path,
+                DisplayName = item.DisplayName,
+                CoverImagePath = item.CoverImagePath
+            });
+            changed = true;
+            virtualPaths.Add(item.Path);
+        }
+
+        return changed;
+    }
+
     private IEnumerable<FenceItemConfig> AllItems()
     {
         foreach (var item in DesktopItems)
@@ -105,5 +182,10 @@ public sealed class MainViewModel
         {
             yield return item;
         }
+    }
+
+    private static bool PathExists(string path)
+    {
+        return File.Exists(path) || Directory.Exists(path);
     }
 }

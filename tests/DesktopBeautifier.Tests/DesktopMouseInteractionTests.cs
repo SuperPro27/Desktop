@@ -17,7 +17,7 @@ public sealed class DesktopMouseInteractionTests
     [InlineData(false, false, true)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
-    public void ShouldClearSelection_ClearsOnlyDesktopBlankArea(
+    public void ShouldClearSelection_ClearsBlankAreaOutsideIcons(
         bool isInsideIcon,
         bool isInsideFence,
         bool expected)

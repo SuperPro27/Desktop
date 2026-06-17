@@ -22,15 +22,14 @@ public sealed class DesktopIconVisibilityService
             return registryApplied;
         }
 
-        ShowWindow(shellView, visible ? SwShow : SwHide);
-
         var listView = FindWindowEx(shellView, IntPtr.Zero, "SysListView32", "FolderView");
-        if (listView != IntPtr.Zero)
+        if (listView == IntPtr.Zero)
         {
-            ShowWindow(listView, visible ? SwShow : SwHide);
+            return registryApplied;
         }
 
-        return registryApplied || IsWindowVisible(shellView) == visible;
+        ShowWindow(listView, visible ? SwShow : SwHide);
+        return registryApplied || IsWindowVisible(listView) == visible;
     }
 
     private static bool TrySetRegistryVisible(bool visible)

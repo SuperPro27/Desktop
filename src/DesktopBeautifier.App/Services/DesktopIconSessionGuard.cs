@@ -1,0 +1,47 @@
+using System.IO;
+
+namespace DesktopBeautifier.Services;
+
+public sealed class DesktopIconSessionGuard
+{
+    private readonly string _statePath;
+
+    public DesktopIconSessionGuard(string statePath)
+    {
+        _statePath = statePath;
+    }
+
+    public static DesktopIconSessionGuard CreateDefault()
+    {
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        return new DesktopIconSessionGuard(Path.Combine(appData, "DesktopBeautifier", "desktop-icons-hidden.state"));
+    }
+
+    public bool HasOpenSession => File.Exists(_statePath);
+
+    public void MarkHidden()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+        File.WriteAllText(_statePath, DateTimeOffset.Now.ToString("O"));
+    }
+
+    public void Clear()
+    {
+        if (File.Exists(_statePath))
+        {
+            File.Delete(_statePath);
+        }
+    }
+
+    public bool RecoverIfNeeded(Action restore)
+    {
+        if (!HasOpenSession)
+        {
+            return false;
+        }
+
+        restore();
+        Clear();
+        return true;
+    }
+}

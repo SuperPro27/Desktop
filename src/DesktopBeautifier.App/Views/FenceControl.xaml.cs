@@ -187,7 +187,11 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         SelectItem(item);
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        if (!_shellContextMenu.TryShow(item.Path, owner, screenPoint))
+        if (_shellContextMenu.TryShow(item.Path, owner, screenPoint))
+        {
+            (owner as MainWindow)?.ScheduleDesktopSync(item.Path);
+        }
+        else
         {
             ShowFallbackItemMenu(item.Path);
         }

@@ -39,8 +39,7 @@
             PreviewDragOver="OnDesktopSurfacePreviewDragOver"
             PreviewDrop="OnDesktopSurfacePreviewDrop"
             DragOver="OnDesktopSurfaceDragOver"
-            Drop="OnDesktopSurfaceDrop"
-            MouseLeftButtonDown="OnDesktopSurfaceMouseLeftButtonDown">
+            Drop="OnDesktopSurfaceDrop">
         <ItemsControl Canvas.Left="28"
                       Canvas.Top="28"
                       Padding="0,0,28,0"
