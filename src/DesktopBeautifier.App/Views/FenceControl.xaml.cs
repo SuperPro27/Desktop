@@ -176,7 +176,17 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
     }
 
+    private void OnFenceDragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        ApplyDragEffects(e);
+    }
+
     private void OnItemDragOver(object sender, System.Windows.DragEventArgs e)
+    {
+        ApplyDragEffects(e);
+    }
+
+    private static void ApplyDragEffects(System.Windows.DragEventArgs e)
     {
         if (FenceDragData.HasInternalDragData(e.Data) ||
             e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
