@@ -118,6 +118,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         _itemDragStart = e.GetPosition(this);
         _dragItem = item;
         _suppressNextClick = false;
+        SelectItem(item);
     }
 
     private void OnItemMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
@@ -162,7 +163,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
-        if ((sender as FrameworkElement)?.DataContext is FenceItemConfig item)
+        if (e.ClickCount >= 2 && (sender as FrameworkElement)?.DataContext is FenceItemConfig item)
         {
             _launcher.Open(item.Path);
         }
@@ -177,6 +178,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
 
         e.Handled = true;
+        SelectItem(item);
 
         var screenPoint = PointToScreen(e.GetPosition(this));
         if (!_shellContextMenu.TryShow(item.Path, owner, screenPoint))
@@ -389,6 +391,14 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         if (Window.GetWindow(this) is MainWindow { DataContext: MainViewModel mainViewModel })
         {
             mainViewModel.RemoveDesktopItemByPath(path);
+        }
+    }
+
+    private void SelectItem(FenceItemConfig item)
+    {
+        if (Window.GetWindow(this) is MainWindow { DataContext: MainViewModel mainViewModel })
+        {
+            mainViewModel.SelectItem(item);
         }
     }
 

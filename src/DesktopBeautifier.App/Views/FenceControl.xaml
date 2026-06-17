@@ -152,7 +152,6 @@
                                     Margin="4"
                                     Padding="4"
                                     CornerRadius="5"
-                                    Background="Transparent"
                                     AllowDrop="True"
                                     DragOver="OnItemDragOver"
                                     Drop="OnItemDrop"
@@ -168,6 +167,9 @@
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter Property="Background" Value="#24FFFFFF" />
                                             </Trigger>
+                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                <Setter Property="Background" Value="#3D4B9FFF" />
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>

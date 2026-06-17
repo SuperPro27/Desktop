@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using DesktopBeautifier.Models;
 using DesktopBeautifier.Services;
 using DesktopBeautifier.ViewModels;
@@ -11,6 +14,7 @@ public partial class MainWindow : Window
     private readonly AppConfig _config;
     private readonly DebouncedAction _saveDebounced;
     private readonly FileLauncher _launcher = new();
+    private readonly ShellContextMenuService _shellContextMenu = new();
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
     private bool _suppressVirtualClick;
@@ -41,6 +45,7 @@ public partial class MainWindow : Window
         _virtualDragStart = e.GetPosition(this);
         _virtualDragItem = item;
         _suppressVirtualClick = false;
+        SelectItem(item);
     }
 
     private void OnVirtualItemMouseMove(object sender, System.Windows.Input.MouseEventArgs e)
@@ -90,9 +95,35 @@ public partial class MainWindow : Window
             return;
         }
 
-        if ((sender as FrameworkElement)?.DataContext is FenceItemConfig item)
+        if (e.ClickCount >= 2 && (sender as FrameworkElement)?.DataContext is FenceItemConfig item)
         {
             _launcher.Open(item.Path);
+        }
+    }
+
+    private void OnVirtualItemMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not FenceItemConfig item)
+        {
+            return;
+        }
+
+        SelectItem(item);
+        e.Handled = true;
+
+        var screenPoint = PointToScreen(e.GetPosition(this));
+        if (!_shellContextMenu.TryShow(item.Path, this, screenPoint))
+        {
+            ShowFallbackItemMenu(item.Path);
+        }
+    }
+
+    private void OnDesktopSurfaceMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, DesktopSurface) &&
+            DataContext is MainViewModel viewModel)
+        {
+            viewModel.ClearSelection();
         }
     }
 
@@ -148,6 +179,49 @@ public partial class MainWindow : Window
     {
         _saveDebounced.Dispose();
         base.OnClosed(e);
+    }
+
+    private void SelectItem(FenceItemConfig item)
+    {
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.SelectItem(item);
+        }
+    }
+
+    private void ShowFallbackItemMenu(string path)
+    {
+        var menu = new ContextMenu();
+        menu.Items.Add(CreateMenuItem("打开", () => _launcher.Open(path)));
+        menu.Items.Add(CreateMenuItem("打开文件位置", () => OpenContainingFolder(path)));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(CreateMenuItem("属性", () => OpenProperties(path)));
+        menu.Placement = PlacementMode.MousePoint;
+        menu.IsOpen = true;
+    }
+
+    private static MenuItem CreateMenuItem(string header, Action action)
+    {
+        var item = new MenuItem { Header = header };
+        item.Click += (_, _) => action();
+        return item;
+    }
+
+    private static void OpenContainingFolder(string path)
+    {
+        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
+        {
+            UseShellExecute = true
+        });
+    }
+
+    private static void OpenProperties(string path)
+    {
+        Process.Start(new ProcessStartInfo(path)
+        {
+            UseShellExecute = true,
+            Verb = "properties"
+        });
     }
 
     private static bool TryGetDraggedFenceItem(System.Windows.DragEventArgs e, out string sourceFenceId, out string sourceItemId)

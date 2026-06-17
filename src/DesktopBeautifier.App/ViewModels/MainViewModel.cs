@@ -45,6 +45,20 @@ public sealed class MainViewModel
         Fences.Remove(fence);
     }
 
+    public void SelectItem(FenceItemConfig item)
+    {
+        ClearSelection();
+        item.IsSelected = true;
+    }
+
+    public void ClearSelection()
+    {
+        foreach (var item in AllItems())
+        {
+            item.IsSelected = false;
+        }
+    }
+
     public bool RemoveItem(string fenceId, string itemId)
     {
         var fence = Fences.FirstOrDefault(item => item.Id == fenceId);
@@ -78,5 +92,18 @@ public sealed class MainViewModel
     {
         var item = DesktopItems.FirstOrDefault(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));
         return item is not null && DesktopItems.Remove(item);
+    }
+
+    private IEnumerable<FenceItemConfig> AllItems()
+    {
+        foreach (var item in DesktopItems)
+        {
+            yield return item;
+        }
+
+        foreach (var item in Fences.SelectMany(fence => fence.Items))
+        {
+            yield return item;
+        }
     }
 }

@@ -44,4 +44,28 @@ public sealed class ConfigStoreTests
         Assert.Equal(96, restored.Fences[0].Y);
         Assert.Equal("readme.txt", restored.Fences[0].Items[0].DisplayName);
     }
+
+    [Fact]
+    public async Task SaveAsync_DoesNotPersistTransientSelection()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        config.Fences[0].Items.Add(new FenceItemConfig
+        {
+            Id = "item-1",
+            Kind = "file",
+            Path = "C:/Temp/readme.txt",
+            DisplayName = "readme.txt",
+            IsSelected = true
+        });
+
+        await store.SaveAsync(config);
+        var json = await File.ReadAllTextAsync(path);
+        var restored = await store.LoadAsync();
+
+        Assert.DoesNotContain("isSelected", json);
+        Assert.False(restored.Fences[0].Items[0].IsSelected);
+    }
 }
