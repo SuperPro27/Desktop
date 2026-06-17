@@ -51,6 +51,29 @@ public sealed class MainViewModel
         return fence?.RemoveItem(itemId) == true;
     }
 
+    public bool MoveItemToDesktop(string fenceId, string itemId)
+    {
+        var fence = Fences.FirstOrDefault(item => item.Id == fenceId);
+        if (fence?.TryRemoveItem(itemId, out var removedItem) != true || removedItem is null)
+        {
+            return false;
+        }
+
+        if (!DesktopItems.Any(item => string.Equals(item.Path, removedItem.Path, StringComparison.OrdinalIgnoreCase)))
+        {
+            DesktopItems.Add(new FenceItemConfig
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Kind = removedItem.Kind,
+                Path = removedItem.Path,
+                DisplayName = removedItem.DisplayName,
+                CoverImagePath = removedItem.CoverImagePath
+            });
+        }
+
+        return true;
+    }
+
     public bool RemoveDesktopItemByPath(string path)
     {
         var item = DesktopItems.FirstOrDefault(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));

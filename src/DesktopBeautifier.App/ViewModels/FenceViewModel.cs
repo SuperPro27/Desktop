@@ -204,14 +204,21 @@ public sealed class FenceViewModel : INotifyPropertyChanged
 
     public bool RemoveItem(string itemId)
     {
+        return TryRemoveItem(itemId, out _);
+    }
+
+    public bool TryRemoveItem(string itemId, out FenceItemConfig? removedItem)
+    {
         var item = _config.Items.FirstOrDefault(item => item.Id == itemId);
         if (item is null)
         {
+            removedItem = null;
             return false;
         }
 
         _config.Items.Remove(item);
         Items.Remove(item);
+        removedItem = item;
         return true;
     }
 

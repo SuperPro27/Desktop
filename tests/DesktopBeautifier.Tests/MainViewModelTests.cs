@@ -108,4 +108,40 @@ public sealed class MainViewModelTests
         Assert.True(removed);
         Assert.Empty(vm.DesktopItems);
     }
+
+    [Fact]
+    public void MoveItemToDesktop_RemovesFenceItemAndRestoresVirtualDesktopItem()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "source",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Id = "item",
+                            Path = "C:/Users/name/Desktop/Madoka.url",
+                            DisplayName = "Madoka",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var moved = vm.MoveItemToDesktop("source", "item");
+
+        Assert.True(moved);
+        Assert.Empty(config.Fences[0].Items);
+        Assert.Empty(vm.Fences[0].Items);
+        var desktopItem = Assert.Single(vm.DesktopItems);
+        Assert.NotEqual("item", desktopItem.Id);
+        Assert.Equal("C:/Users/name/Desktop/Madoka.url", desktopItem.Path);
+        Assert.Equal("Madoka", desktopItem.DisplayName);
+    }
 }

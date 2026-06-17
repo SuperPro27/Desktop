@@ -87,7 +87,10 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
-        if (e.Data.GetData(System.Windows.DataFormats.FileDrop) is not string[] paths)
+        var isInternalDrag = FenceDragData.TryGetInternalPath(e.Data, out var internalPath);
+        var paths = e.Data.GetData(System.Windows.DataFormats.FileDrop) as string[] ??
+            (isInternalDrag ? [internalPath] : null);
+        if (paths is null)
         {
             return;
         }
@@ -98,8 +101,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             RemoveVirtualDesktopItemIfNeeded(path);
         }
 
-        var isMoveDrag = e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat) ||
-            e.Data.GetDataPresent(FenceDragData.VirtualDesktopItemIdFormat);
+        var isMoveDrag = isInternalDrag;
         MoveFromSourceFenceIfNeeded(e, fence);
         (Window.GetWindow(this) as MainWindow)?.RequestSave();
         e.Effects = isMoveDrag ? System.Windows.DragDropEffects.Move : System.Windows.DragDropEffects.Copy;
@@ -135,14 +137,11 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
-        var data = new System.Windows.DataObject();
-        data.SetData(System.Windows.DataFormats.FileDrop, new[] { _dragItem.Path });
-        data.SetData(FenceDragData.SourceFenceIdFormat, fence.Id);
-        data.SetData(FenceDragData.SourceItemIdFormat, _dragItem.Id);
-        data.SetData(FenceDragData.SourcePathFormat, _dragItem.Path);
-
         _suppressNextClick = true;
-        System.Windows.DragDrop.DoDragDrop(dragSource, data, System.Windows.DragDropEffects.Move);
+        System.Windows.DragDrop.DoDragDrop(
+            dragSource,
+            FenceDragData.CreateFenceItemData(_dragItem, fence.Id),
+            System.Windows.DragDropEffects.Move);
         _dragItem = null;
     }
 
@@ -179,10 +178,10 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
     private void OnItemDragOver(object sender, System.Windows.DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat) ||
+        if (FenceDragData.HasInternalDragData(e.Data) ||
             e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
         {
-            e.Effects = e.Data.GetDataPresent(FenceDragData.SourceFenceIdFormat)
+            e.Effects = FenceDragData.HasInternalDragData(e.Data)
                 ? System.Windows.DragDropEffects.Move
                 : System.Windows.DragDropEffects.Copy;
             e.Handled = true;

@@ -59,13 +59,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        var data = new System.Windows.DataObject();
-        data.SetData(System.Windows.DataFormats.FileDrop, new[] { _virtualDragItem.Path });
-        data.SetData(FenceDragData.VirtualDesktopItemIdFormat, _virtualDragItem.Id);
-        data.SetData(FenceDragData.SourcePathFormat, _virtualDragItem.Path);
-
         _suppressVirtualClick = true;
-        System.Windows.DragDrop.DoDragDrop(dragSource, data, System.Windows.DragDropEffects.Move);
+        System.Windows.DragDrop.DoDragDrop(
+            dragSource,
+            FenceDragData.CreateVirtualDesktopItemData(_virtualDragItem),
+            System.Windows.DragDropEffects.Move);
         _virtualDragItem = null;
     }
 
@@ -102,7 +100,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        if (viewModel.RemoveItem(sourceFenceId, sourceItemId))
+        if (viewModel.MoveItemToDesktop(sourceFenceId, sourceItemId))
         {
             RequestSave();
         }
