@@ -21,7 +21,6 @@ public partial class MainWindow : Window
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
     private bool _suppressVirtualClick;
-    private bool _desktopSurfaceHitTestingEnabled;
 
     public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config)
     {
@@ -93,15 +92,9 @@ public partial class MainWindow : Window
         }
     }
 
-    public void SetDesktopSurfaceHitTestingEnabled(bool isEnabled)
-    {
-        _desktopSurfaceHitTestingEnabled = isEnabled;
-        ApplyDesktopSurfaceBrush(isEnabled);
-    }
-
     public void SetDesktopDragSurfaceActive(bool isActive)
     {
-        ApplyDesktopSurfaceBrush(isActive || _desktopSurfaceHitTestingEnabled);
+        ApplyDesktopSurfaceBrush(isActive);
     }
 
     private void ApplyDesktopSurfaceBrush(bool isHitTestingEnabled)
@@ -206,6 +199,16 @@ public partial class MainWindow : Window
     {
         _saveDebounced.Dispose();
         base.OnClosed(e);
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.ClearSelection();
+        }
+
+        base.OnDeactivated(e);
     }
 
     private void SelectItem(FenceItemConfig item)
