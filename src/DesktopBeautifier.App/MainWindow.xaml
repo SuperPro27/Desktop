@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:views="clr-namespace:DesktopBeautifier.Views"
         Title="Desktop Beautifier"
+        Icon="Assets/AppIcon.ico"
         WindowStyle="None"
         AllowsTransparency="True"
         AllowDrop="True"

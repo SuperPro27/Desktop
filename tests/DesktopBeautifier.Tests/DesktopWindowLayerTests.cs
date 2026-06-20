@@ -61,4 +61,68 @@ public sealed class DesktopWindowLayerTests
                 foregroundHwnd: new IntPtr(1),
                 isShellForeground: false));
     }
+
+    [Fact]
+    public void ShouldDemoteForForegroundTransition_DoesNotDemoteForOwnWindow()
+    {
+        Assert.False(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(2),
+                currentForegroundHwnd: new IntPtr(1),
+                isShellForeground: false));
+    }
+
+    [Fact]
+    public void ShouldDemoteForForegroundTransition_DoesNotDemoteForShellForeground()
+    {
+        Assert.False(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(1),
+                currentForegroundHwnd: new IntPtr(2),
+                isShellForeground: true));
+    }
+
+    [Fact]
+    public void ShouldDemoteForForegroundTransition_DemotesOnlyWhenApplicationForegroundChanges()
+    {
+        Assert.False(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(2),
+                currentForegroundHwnd: new IntPtr(2),
+                isShellForeground: false));
+
+        Assert.True(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(1),
+                currentForegroundHwnd: new IntPtr(2),
+                isShellForeground: false));
+    }
+
+    [Fact]
+    public void ShouldDemoteForForegroundTransition_DemotesTopmostWindowEvenWhenForegroundIsUnchanged()
+    {
+        Assert.True(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(2),
+                currentForegroundHwnd: new IntPtr(2),
+                isShellForeground: false,
+                isWindowTopmost: true));
+    }
+
+    [Fact]
+    public void ShouldDemoteForForegroundTransition_DemotesWindowAboveForegroundEvenWhenForegroundIsUnchanged()
+    {
+        Assert.True(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(2),
+                currentForegroundHwnd: new IntPtr(2),
+                isShellForeground: false,
+                isWindowAboveForeground: true));
+    }
 }

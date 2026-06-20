@@ -9,6 +9,11 @@
     <UseWindowsForms>true</UseWindowsForms>
     <AssemblyName>DesktopBeautifier</AssemblyName>
     <RootNamespace>DesktopBeautifier</RootNamespace>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\AppIcon.ico" />
+  </ItemGroup>
 
 </Project>

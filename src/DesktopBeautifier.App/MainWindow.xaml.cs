@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using DesktopBeautifier.Models;
 using DesktopBeautifier.Services;
@@ -25,6 +26,7 @@ public partial class MainWindow : Window
     private readonly ShellContextMenuService _shellContextMenu = new();
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
+    private IntPtr _lastForegroundHwnd;
     private bool _suppressVirtualClick;
 
     public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config, DesktopScanner desktopScanner)
@@ -249,6 +251,7 @@ public partial class MainWindow : Window
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         _desktopWindowLayer.AttachToDesktop(this);
+        _lastForegroundHwnd = _desktopWindowLayer.GetCurrentForegroundWindow();
         _desktopLayerMaintenanceTimer.Start();
     }
 
@@ -259,7 +262,7 @@ public partial class MainWindow : Window
             viewModel.ClearSelection();
         }
 
-        _desktopWindowLayer.PlaceBehindForegroundApplication(this);
+        QueueDeferredLayerDemotionCheck();
         base.OnDeactivated(e);
     }
 
@@ -281,7 +284,49 @@ public partial class MainWindow : Window
             WindowState = WindowState.Normal;
         }
 
-        _desktopWindowLayer.PlaceBehindForegroundApplication(this);
+        var ownHwnd = new WindowInteropHelper(this).Handle;
+        if (ownHwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var foregroundHwnd = _desktopWindowLayer.GetCurrentForegroundWindow();
+        var isShellForeground = DesktopWindowLayer.IsShellForeground(foregroundHwnd);
+        var placement = DesktopWindowLayer.GetPlacementMode(
+            ownHwnd,
+            foregroundHwnd,
+            isShellForeground);
+
+        if (placement == DesktopWindowPlacementMode.DesktopTopmost)
+        {
+            _desktopWindowLayer.BringAboveDesktop(this);
+            _lastForegroundHwnd = foregroundHwnd;
+            return;
+        }
+
+        if (DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+            ownHwnd,
+            _lastForegroundHwnd,
+            foregroundHwnd,
+            isShellForeground,
+            isWindowTopmost: _desktopWindowLayer.IsWindowTopmost(ownHwnd),
+            isWindowAboveForeground: _desktopWindowLayer.IsWindowAbove(ownHwnd, foregroundHwnd)))
+        {
+            _desktopWindowLayer.DemoteBehindForegroundApplication(this);
+        }
+
+        _lastForegroundHwnd = foregroundHwnd;
+    }
+
+    private void QueueDeferredLayerDemotionCheck()
+    {
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            await Task.Delay(80);
+            MaintainDesktopLayer();
+            await Task.Delay(170);
+            MaintainDesktopLayer();
+        }, DispatcherPriority.Background);
     }
 
     private void SelectItem(FenceItemConfig item)

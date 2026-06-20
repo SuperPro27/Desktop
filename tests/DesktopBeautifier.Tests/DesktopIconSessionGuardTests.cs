@@ -58,6 +58,19 @@ public sealed class DesktopIconSessionGuardTests
         File.Delete(path);
     }
 
+    [Fact]
+    public void MarkHidden_DoesNotThrowWhenStatePathCannotBeWritten()
+    {
+        var directoryPath = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directoryPath);
+        var guard = new DesktopIconSessionGuard(directoryPath);
+
+        var exception = Record.Exception(guard.MarkHidden);
+
+        Assert.Null(exception);
+        Directory.Delete(directoryPath);
+    }
+
     private static string CreateTempStatePath()
     {
         return Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.state");

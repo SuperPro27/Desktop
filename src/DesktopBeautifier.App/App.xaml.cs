@@ -15,8 +15,10 @@ public partial class App : System.Windows.Application
     private const string SingleInstanceName = @"Local\DesktopBeautifier.App";
     private Forms.NotifyIcon? _trayIcon;
     private SingleInstanceGuard? _singleInstanceGuard;
+    private Drawing.Icon? _appIcon;
     private readonly DesktopIconVisibilityService _desktopIconVisibility = new();
     private readonly DesktopIconSessionGuard _desktopIconSessionGuard = DesktopIconSessionGuard.CreateDefault();
+    private readonly StartupLaunchService _startupLaunch = StartupLaunchService.CreateDefault();
     private readonly DesktopIconRecoveryController _desktopIconRecovery;
     private readonly DispatcherTimer _desktopIconRecoveryTimer;
 
@@ -51,6 +53,13 @@ public partial class App : System.Windows.Application
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
         WriteStartupTrace("Config loaded");
+        var startupEnabled = _startupLaunch.IsEnabled();
+        if (config.StartWithWindows != startupEnabled)
+        {
+            config.StartWithWindows = startupEnabled;
+            await store.SaveAsync(config);
+        }
+
         EnsureDefaultItems(config);
         var migrated = MigrateDesktopTakeoverConfig(config);
         WriteStartupTrace("Scan desktop");
@@ -88,6 +97,7 @@ public partial class App : System.Windows.Application
         }
 
         _trayIcon?.Dispose();
+        _appIcon?.Dispose();
         _singleInstanceGuard?.Dispose();
         base.OnExit(e);
     }
@@ -158,13 +168,54 @@ public partial class App : System.Windows.Application
         };
         menu.Items.Insert(Math.Max(0, menu.Items.Count - 1), hideDesktopIconsItem);
 
+        var startWithWindowsItem = new Forms.ToolStripMenuItem("开机启动")
+        {
+            CheckOnClick = true,
+            Checked = config.StartWithWindows
+        };
+        startWithWindowsItem.Click += (_, _) =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                try
+                {
+                    _startupLaunch.SetEnabled(startWithWindowsItem.Checked);
+                    config.StartWithWindows = startWithWindowsItem.Checked;
+                    window.RequestSave();
+                }
+                catch
+                {
+                    startWithWindowsItem.Checked = config.StartWithWindows;
+                }
+            });
+        };
+        menu.Items.Insert(Math.Max(0, menu.Items.Count - 1), startWithWindowsItem);
+
         _trayIcon = new Forms.NotifyIcon
         {
             Text = "Desktop Beautifier",
-            Icon = Drawing.SystemIcons.Application,
+            Icon = GetAppIcon(),
             ContextMenuStrip = menu,
             Visible = true
         };
+    }
+
+    private Drawing.Icon GetAppIcon()
+    {
+        _appIcon ??= LoadAppIcon() ?? Drawing.SystemIcons.Application;
+        return _appIcon;
+    }
+
+    private static Drawing.Icon? LoadAppIcon()
+    {
+        var resource = GetResourceStream(new Uri("pack://application:,,,/Assets/AppIcon.ico", UriKind.Absolute));
+        if (resource is null)
+        {
+            return null;
+        }
+
+        using var icon = new Drawing.Icon(resource.Stream);
+        return (Drawing.Icon)icon.Clone();
     }
 
     private void RegisterDesktopIconRecoveryHandlers()

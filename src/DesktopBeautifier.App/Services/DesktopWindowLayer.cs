@@ -17,8 +17,9 @@ public sealed class DesktopWindowLayer
 {
     private const int GwlStyle = -16;
     private const int GwlExStyle = -20;
+    private const int GwHwndPrev = 3;
     private static readonly IntPtr HwndTopmost = new(-1);
-    private static readonly IntPtr HwndBottom = new(1);
+    private static readonly IntPtr HwndNoTopmost = new(-2);
     private const int SwpNoActivate = 0x0010;
     private const int SwpShowWindow = 0x0040;
     private const int SwpFrameChanged = 0x0020;
@@ -26,6 +27,7 @@ public sealed class DesktopWindowLayer
     private const int SwShowNoActivate = 4;
     private static readonly nint WsChild = 0x40000000;
     private static readonly nint WsExAppWindow = 0x00040000;
+    private static readonly nint WsExTopmost = 0x00000008;
     private static readonly nint WsExToolWindow = 0x00000080;
 
     public bool AttachToDesktop(Window window)
@@ -46,6 +48,35 @@ public sealed class DesktopWindowLayer
     public bool PlaceBehindForegroundApplication(Window window)
     {
         return ApplyPlacementForForeground(window);
+    }
+
+    public IntPtr GetCurrentForegroundWindow()
+    {
+        return GetForegroundWindow();
+    }
+
+    public bool DemoteBehindForegroundApplication(Window window)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var foreground = GetForegroundWindow();
+        if (!ShouldDemoteForForegroundTransition(
+            hwnd,
+            previousForegroundHwnd: IntPtr.Zero,
+            foreground,
+            IsShellForegroundWindow(foreground),
+            isWindowTopmost: true))
+        {
+            return true;
+        }
+
+        window.Topmost = false;
+        SetWindowPosition(window, HwndNoTopmost);
+        return SetWindowPosition(window, foreground);
     }
 
     public bool BringAboveDesktop(Window window)
@@ -80,6 +111,64 @@ public sealed class DesktopWindowLayer
         }
 
         return DesktopWindowPlacementMode.BehindForegroundApplication;
+    }
+
+    public static bool IsDesktopForeground(IntPtr foregroundHwnd, bool isShellForeground)
+    {
+        return foregroundHwnd == IntPtr.Zero || isShellForeground;
+    }
+
+    public static bool IsShellForeground(IntPtr hwnd)
+    {
+        return IsShellForegroundWindow(hwnd);
+    }
+
+    public bool IsWindowTopmost(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        return (GetWindowLongPtr(hwnd, GwlExStyle) & WsExTopmost) == WsExTopmost;
+    }
+
+    public bool IsWindowAbove(IntPtr hwnd, IntPtr otherHwnd)
+    {
+        if (hwnd == IntPtr.Zero || otherHwnd == IntPtr.Zero || hwnd == otherHwnd)
+        {
+            return false;
+        }
+
+        var current = GetWindow(otherHwnd, GwHwndPrev);
+        while (current != IntPtr.Zero)
+        {
+            if (current == hwnd)
+            {
+                return true;
+            }
+
+            current = GetWindow(current, GwHwndPrev);
+        }
+
+        return false;
+    }
+
+    public static bool ShouldDemoteForForegroundTransition(
+        IntPtr ownHwnd,
+        IntPtr previousForegroundHwnd,
+        IntPtr currentForegroundHwnd,
+        bool isShellForeground,
+        bool isWindowTopmost = false,
+        bool isWindowAboveForeground = false)
+    {
+        if (IsDesktopForeground(currentForegroundHwnd, isShellForeground) ||
+            currentForegroundHwnd == ownHwnd)
+        {
+            return false;
+        }
+
+        return isWindowTopmost || isWindowAboveForeground || currentForegroundHwnd != previousForegroundHwnd;
     }
 
     private bool SetWindowPosition(Window window, IntPtr insertAfter)
@@ -137,8 +226,7 @@ public sealed class DesktopWindowLayer
             return SetWindowPosition(window, HwndTopmost);
         }
 
-        window.Topmost = false;
-        return true;
+        return DemoteBehindForegroundApplication(window);
     }
 
     private static IntPtr FindDesktopHost()
@@ -195,6 +283,9 @@ public sealed class DesktopWindowLayer
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr GetWindow(IntPtr hwnd, int command);
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern IntPtr FindWindow(string className, string? windowName);

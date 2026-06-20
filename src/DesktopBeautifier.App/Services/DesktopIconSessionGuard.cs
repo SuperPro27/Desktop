@@ -21,8 +21,14 @@ public sealed class DesktopIconSessionGuard
 
     public void MarkHidden()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
-        File.WriteAllText(_statePath, DateTimeOffset.Now.ToString("O"));
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_statePath)!);
+            File.WriteAllText(_statePath, DateTimeOffset.Now.ToString("O"));
+        }
+        catch
+        {
+        }
     }
 
     public void Clear()
