@@ -86,4 +86,98 @@ public sealed class DesktopWindowLayerTests
         Assert.Equal(1920, placement.Width);
         Assert.Equal(1080, placement.Height);
     }
+
+    [Fact]
+    public void GetPlacementDecision_BringsToDesktopLayerOnlyForDesktopForeground()
+    {
+        var decision = DesktopWindowLayer.GetPlacementDecision(
+            new IntPtr(100),
+            new IntPtr(200),
+            "Progman",
+            IntPtr.Zero);
+
+        Assert.Equal(DesktopLayerPlacementMode.BringToDesktopLayer, decision.Mode);
+    }
+
+    [Fact]
+    public void GetPlacementDecision_PlacesBehindNormalApplication()
+    {
+        var foreground = new IntPtr(200);
+
+        var decision = DesktopWindowLayer.GetPlacementDecision(
+            new IntPtr(100),
+            foreground,
+            "CabinetWClass",
+            IntPtr.Zero);
+
+        Assert.Equal(DesktopLayerPlacementMode.PlaceBehindForegroundApplication, decision.Mode);
+        Assert.Equal(foreground, decision.InsertAfter);
+    }
+
+    [Fact]
+    public void GetPlacementDecision_DoesNotRaiseWhenTaskbarIsForeground()
+    {
+        var previousApplication = new IntPtr(300);
+
+        var decision = DesktopWindowLayer.GetPlacementDecision(
+            new IntPtr(100),
+            new IntPtr(200),
+            "Shell_TrayWnd",
+            previousApplication);
+
+        Assert.Equal(DesktopLayerPlacementMode.PlaceBehindPreviousApplication, decision.Mode);
+        Assert.Equal(previousApplication, decision.InsertAfter);
+    }
+
+    [Fact]
+    public void GetPlacementDecision_DoesNotRaiseWhenOwnWindowIsForeground()
+    {
+        var own = new IntPtr(100);
+        var previousApplication = new IntPtr(300);
+
+        var decision = DesktopWindowLayer.GetPlacementDecision(
+            own,
+            own,
+            "HwndWrapper",
+            previousApplication);
+
+        Assert.Equal(DesktopLayerPlacementMode.PlaceBehindPreviousApplication, decision.Mode);
+        Assert.Equal(previousApplication, decision.InsertAfter);
+    }
+
+    [Fact]
+    public void GetPlacementDecision_KeepsZOrderForShellForegroundWithoutPreviousApplication()
+    {
+        var decision = DesktopWindowLayer.GetPlacementDecision(
+            new IntPtr(100),
+            new IntPtr(200),
+            "Shell_TrayWnd",
+            IntPtr.Zero);
+
+        Assert.Equal(DesktopLayerPlacementMode.KeepCurrentZOrder, decision.Mode);
+    }
+
+    [Fact]
+    public void ShouldDemoteForForegroundTransition_DemotesTopmostWindowEvenWhenForegroundIsUnchanged()
+    {
+        Assert.True(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(2),
+                currentForegroundHwnd: new IntPtr(2),
+                isShellForeground: false,
+                isWindowTopmost: true));
+    }
+
+    [Fact]
+    public void ShouldDemoteForForegroundTransition_DemotesWindowAboveForegroundEvenWhenForegroundIsUnchanged()
+    {
+        Assert.True(
+            DesktopWindowLayer.ShouldDemoteForForegroundTransition(
+                ownHwnd: new IntPtr(1),
+                previousForegroundHwnd: new IntPtr(2),
+                currentForegroundHwnd: new IntPtr(2),
+                isShellForeground: false,
+                isWindowAboveForeground: true));
+    }
 }
