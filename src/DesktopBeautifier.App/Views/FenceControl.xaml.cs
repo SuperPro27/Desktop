@@ -62,20 +62,13 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         e.Handled = true;
     }
 
-    private void OnCloseFenceClick(object sender, RoutedEventArgs e)
+    private void OnToggleCollapsed(object sender, RoutedEventArgs e)
     {
-        DeleteCurrentFence();
-    }
-
-    private void OnFenceMouseRightButtonDown(object sender, MouseButtonEventArgs e)
-    {
-        if (DataContext is not FenceViewModel fence || Window.GetWindow(this) is not MainWindow window)
+        if (DataContext is FenceViewModel fence)
         {
-            return;
+            fence.ToggleCollapsed();
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
         }
-
-        window.ShowFenceMenu(fence, e.GetPosition(window));
-        e.Handled = true;
     }
 
     private void OnDrop(object sender, System.Windows.DragEventArgs e)
@@ -272,7 +265,79 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
     }
 
-    private void DeleteCurrentFence()
+    private void OnFenceContextMenuOpened(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not FenceViewModel fence)
+        {
+            return;
+        }
+
+        SmallIconMenuItem.IsChecked = fence.IconSize == "small";
+        MediumIconMenuItem.IsChecked = fence.IconSize == "medium";
+        LargeIconMenuItem.IsChecked = fence.IconSize == "large";
+        ShowLabelsMenuItem.IsChecked = fence.ShowLabels;
+        ManualSortMenuItem.IsChecked = fence.SortMode == "manual";
+        NameSortMenuItem.IsChecked = fence.SortMode == "name";
+        TypeSortMenuItem.IsChecked = fence.SortMode == "type";
+        ModifiedTimeSortMenuItem.IsChecked = fence.SortMode == "modifiedTime";
+    }
+
+    private void OnRenameFenceClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not FenceViewModel fence || Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        var dialog = new RenameFenceWindow(fence.Title)
+        {
+            Owner = window
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            fence.Rename(dialog.FenceTitle);
+            window.RequestSave();
+        }
+    }
+
+    private void OnIconSizeClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence && sender is MenuItem { Tag: string size })
+        {
+            fence.SetIconSize(size);
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        }
+    }
+
+    private void OnShowLabelsClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence)
+        {
+            fence.ToggleShowLabels();
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        }
+    }
+
+    private void OnSortModeClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence && sender is MenuItem { Tag: string mode })
+        {
+            fence.SetSortMode(mode);
+            (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        }
+    }
+
+    private void OnNewFenceClick(object sender, RoutedEventArgs e)
+    {
+        if (Window.GetWindow(this) is MainWindow { DataContext: MainViewModel mainViewModel } window)
+        {
+            mainViewModel.AddFence();
+            window.RequestSave();
+        }
+    }
+
+    private void OnDeleteFenceClick(object sender, RoutedEventArgs e)
     {
         if (DataContext is not FenceViewModel fence ||
             Window.GetWindow(this) is not MainWindow { DataContext: MainViewModel mainViewModel } window)

@@ -18,7 +18,6 @@
         UseLayoutRounding="True"
         PreviewDragOver="OnDesktopSurfacePreviewDragOver"
         PreviewDrop="OnDesktopSurfacePreviewDrop"
-        PreviewKeyDown="OnMainWindowPreviewKeyDown"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType">
     <Window.Resources>
@@ -33,34 +32,6 @@
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter Property="Background" Value="#3D4B9FFF" />
                 </DataTrigger>
-            </Style.Triggers>
-        </Style>
-        <Style x:Key="FenceMenuButtonStyle" TargetType="Button">
-            <Setter Property="Height" Value="34" />
-            <Setter Property="Padding" Value="13,0" />
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Foreground" Value="#F2FFFFFF" />
-            <Setter Property="Background" Value="Transparent" />
-            <Setter Property="BorderThickness" Value="0" />
-            <Setter Property="FontSize" Value="13" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}">
-                            <ContentPresenter Margin="{TemplateBinding Padding}"
-                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="Center" />
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-            <Style.Triggers>
-                <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#2EFFFFFF" />
-                </Trigger>
-                <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="#42FFFFFF" />
-                </Trigger>
             </Style.Triggers>
         </Style>
     </Window.Resources>
@@ -132,71 +103,5 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <Canvas x:Name="FenceMenuOverlay"
-                Width="{Binding ActualWidth, ElementName=DesktopSurface}"
-                Height="{Binding ActualHeight, ElementName=DesktopSurface}"
-                Background="Transparent"
-                Panel.ZIndex="10000"
-                Visibility="Collapsed"
-                MouseLeftButtonDown="OnFenceMenuOverlayMouseLeftButtonDown"
-                MouseRightButtonDown="OnFenceMenuOverlayMouseRightButtonDown">
-            <Border x:Name="FenceMenuPanel"
-                    Width="180"
-                    Background="#E61D2024"
-                    BorderBrush="#55FFFFFF"
-                    BorderThickness="1"
-                    CornerRadius="3"
-                    MouseLeftButtonDown="OnFenceMenuPanelMouseButtonDown"
-                    MouseRightButtonDown="OnFenceMenuPanelMouseButtonDown">
-                <StackPanel>
-                    <Button x:Name="FenceRenameButton"
-                            Style="{StaticResource FenceMenuButtonStyle}"
-                            Content="重命名"
-                            Click="OnFenceMenuRenameClick"
-                            MouseEnter="OnFenceMenuSimpleItemMouseEnter" />
-                    <Button x:Name="FenceIconDisplayButton"
-                            Style="{StaticResource FenceMenuButtonStyle}"
-                            MouseEnter="OnFenceMenuIconDisplayMouseEnter">
-                        <Grid>
-                            <TextBlock Text="图标显示" />
-                            <TextBlock Text=">"
-                                       HorizontalAlignment="Right" />
-                        </Grid>
-                    </Button>
-                    <Button x:Name="FenceSortModeButton"
-                            Style="{StaticResource FenceMenuButtonStyle}"
-                            MouseEnter="OnFenceMenuSortModeMouseEnter">
-                        <Grid>
-                            <TextBlock Text="排序方式" />
-                            <TextBlock Text=">"
-                                       HorizontalAlignment="Right" />
-                        </Grid>
-                    </Button>
-                    <Separator Margin="8,4"
-                               Opacity="0.45" />
-                    <Button x:Name="FenceNewButton"
-                            Style="{StaticResource FenceMenuButtonStyle}"
-                            Content="新建分区"
-                            Click="OnFenceMenuNewFenceClick"
-                            MouseEnter="OnFenceMenuSimpleItemMouseEnter" />
-                    <Button x:Name="FenceDeleteButton"
-                            Style="{StaticResource FenceMenuButtonStyle}"
-                            Content="删除分区"
-                            Click="OnFenceMenuDeleteFenceClick"
-                            MouseEnter="OnFenceMenuSimpleItemMouseEnter" />
-                </StackPanel>
-            </Border>
-            <Border x:Name="FenceSubMenuPanel"
-                    Width="150"
-                    Background="#E61D2024"
-                    BorderBrush="#55FFFFFF"
-                    BorderThickness="1"
-                    CornerRadius="3"
-                    Visibility="Collapsed"
-                    MouseLeftButtonDown="OnFenceMenuPanelMouseButtonDown"
-                    MouseRightButtonDown="OnFenceMenuPanelMouseButtonDown">
-                <StackPanel x:Name="FenceSubMenuItems" />
-            </Border>
-        </Canvas>
     </Canvas>
 </Window>
