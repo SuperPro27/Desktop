@@ -126,11 +126,11 @@
                                FontWeight="SemiBold"
                                TextOptions.TextFormattingMode="Display"
                                TextOptions.TextRenderingMode="ClearType" />
-                    <Button Content="-"
+                    <Button Content="×"
                             Style="{StaticResource ChromeButtonStyle}"
                             HorizontalAlignment="Right"
                             Margin="0,4,7,4"
-                            Click="OnToggleCollapsed" />
+                            Click="OnDeleteFenceClick" />
                 </Grid>
             </Border>
 
