@@ -600,7 +600,7 @@ public partial class MainWindow : Window
 
     private void CloseFenceMenuFromGlobalMouseDown(System.Windows.Point screenPoint)
     {
-        if (FenceMenuDismissal.ShouldDismissForGlobalMouseDown(
+        if (FenceInteractionPolicy.ShouldCloseFenceMenuForGlobalMouseDown(
             FenceMenuOverlay.Visibility == Visibility.Visible,
             IsScreenPointInsideFenceMenu(screenPoint)))
         {
@@ -857,7 +857,7 @@ public partial class MainWindow : Window
 
     private void CloseDesktopKeyboardSessionFromGlobalMouseDown(System.Windows.Point screenPoint)
     {
-        if (IsScreenPointOverMainWindow(screenPoint))
+        if (!FenceInteractionPolicy.ShouldEndKeyboardSessionForGlobalMouseDown(IsScreenPointOverMainWindow(screenPoint)))
         {
             return;
         }

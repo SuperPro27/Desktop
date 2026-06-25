@@ -1,0 +1,14 @@
+namespace DesktopBeautifier.Services;
+
+public static class FenceInteractionPolicy
+{
+    public static bool ShouldCloseFenceMenuForGlobalMouseDown(bool isMenuOpen, bool isPointerInsideMenu)
+    {
+        return isMenuOpen && !isPointerInsideMenu;
+    }
+
+    public static bool ShouldEndKeyboardSessionForGlobalMouseDown(bool isPointerInsideMainWindow)
+    {
+        return !isPointerInsideMainWindow;
+    }
+}

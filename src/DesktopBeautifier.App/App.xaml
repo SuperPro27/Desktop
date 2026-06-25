@@ -8,5 +8,6 @@
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
         <converters:PathIconConverter x:Key="PathIconConverter" />
         <converters:SubtractConverter x:Key="SubtractConverter" />
+        <converters:InsertionTargetConverter x:Key="InsertionTargetConverter" />
     </Application.Resources>
 </Application>

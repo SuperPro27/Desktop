@@ -37,6 +37,16 @@ public sealed class FenceViewModelTests
     }
 
     [Fact]
+    public void Constructor_CreatesTransientVisualState()
+    {
+        var vm = new FenceViewModel(new FenceConfig());
+
+        vm.VisualState.IsDropTargetHighlighted = true;
+
+        Assert.True(vm.VisualState.IsDropTargetHighlighted);
+    }
+
+    [Fact]
     public void AddItem_DoesNotDuplicateSamePath()
     {
         var config = new FenceConfig();

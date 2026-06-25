@@ -5,6 +5,7 @@
              AllowDrop="True"
              DragOver="OnFenceDragOver"
              Drop="OnDrop"
+             DragLeave="OnFenceDragLeave"
              MouseEnter="OnFenceMouseEnter"
              MouseLeave="OnFenceMouseLeave"
              SnapsToDevicePixels="True"
@@ -53,9 +54,18 @@
             CornerRadius="{DynamicResource FenceCornerRadius}"
             BorderBrush="{DynamicResource FenceBorderBrush}"
             BorderThickness="1"
-            Background="{DynamicResource FenceBackgroundBrush}"
             MouseRightButtonDown="OnFenceMouseRightButtonDown"
             SnapsToDevicePixels="True">
+        <Border.Style>
+            <Style TargetType="Border">
+                <Setter Property="Background" Value="{DynamicResource FenceBackgroundBrush}" />
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding VisualState.IsDropTargetHighlighted}" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource FenceDropTargetBrush}" />
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Border.Style>
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="30" />
@@ -106,6 +116,7 @@
                                     AllowDrop="True"
                                     DragOver="OnItemDragOver"
                                     Drop="OnItemDrop"
+                                    DragLeave="OnItemDragLeave"
                                     PreviewMouseLeftButtonDown="OnItemMouseLeftButtonDown"
                                     MouseMove="OnItemMouseMove"
                                     MouseLeftButtonUp="OnItemMouseLeftButtonUp"
@@ -114,12 +125,24 @@
                                 <Border.Style>
                                     <Style TargetType="Border">
                                         <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="BorderBrush" Value="Transparent" />
+                                        <Setter Property="BorderThickness" Value="2,0,0,0" />
                                         <Style.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter Property="Background" Value="{DynamicResource FenceItemHoverBrush}" />
                                             </Trigger>
                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                                 <Setter Property="Background" Value="{DynamicResource FenceItemSelectedBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Value="True">
+                                                <DataTrigger.Binding>
+                                                    <MultiBinding Converter="{StaticResource InsertionTargetConverter}">
+                                                        <Binding Path="Id" />
+                                                        <Binding Path="DataContext.VisualState.InsertionBeforeItemId"
+                                                                 RelativeSource="{RelativeSource AncestorType=UserControl}" />
+                                                    </MultiBinding>
+                                                </DataTrigger.Binding>
+                                                <Setter Property="BorderBrush" Value="{DynamicResource FenceInsertionBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -157,7 +180,8 @@
                               HorizontalAlignment="Right"
                               VerticalAlignment="Bottom"
                               Cursor="SizeNWSE"
-                              DragDelta="OnResizeDragDelta">
+                              DragDelta="OnResizeDragDelta"
+                              DragCompleted="OnResizeDragCompleted">
                 <primitives:Thumb.Template>
                     <ControlTemplate>
                         <Border Width="13"

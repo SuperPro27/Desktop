@@ -240,7 +240,15 @@ public sealed class MainViewModel
         var changed = false;
         foreach (var fence in Fences)
         {
-            changed |= SetFenceBounds(fence, fence.X, fence.Y, fence.Width, fence.Height, desktopWidth, desktopHeight);
+            changed |= SetFenceBounds(
+                fence,
+                fence.X,
+                fence.Y,
+                fence.Width,
+                fence.Height,
+                desktopWidth,
+                desktopHeight,
+                enableSnap: false);
         }
 
         return changed;
@@ -253,9 +261,20 @@ public sealed class MainViewModel
         double width,
         double height,
         double desktopWidth,
-        double desktopHeight)
+        double desktopHeight,
+        bool enableSnap = true)
     {
-        var bounds = FenceBoundary.Clamp(x, y, width, height, desktopWidth, desktopHeight);
+        var siblingBounds = Fences
+            .Where(candidate => !ReferenceEquals(candidate, fence))
+            .Select(candidate => new FenceBounds(candidate.X, candidate.Y, candidate.Width, candidate.Height))
+            .ToList();
+        var bounds = enableSnap
+            ? FenceSnapService.Adjust(
+                new FenceBounds(x, y, width, height),
+                desktopWidth,
+                desktopHeight,
+                siblingBounds)
+            : FenceBoundary.Clamp(x, y, width, height, desktopWidth, desktopHeight);
         var changed =
             Math.Abs(fence.X - bounds.X) >= 0.1 ||
             Math.Abs(fence.Y - bounds.Y) >= 0.1 ||

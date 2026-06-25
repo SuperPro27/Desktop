@@ -430,6 +430,66 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void ConstrainFences_DoesNotSnapVisibleSavedFenceToNearbyEdge()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            X = 8,
+            Y = 9,
+            Width = 360,
+            Height = 240
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+
+        var changed = vm.ConstrainFences(1200, 900);
+
+        Assert.False(changed);
+        Assert.Equal(8, vm.Fences[0].X);
+        Assert.Equal(9, vm.Fences[0].Y);
+    }
+
+    [Fact]
+    public void SetFenceBounds_SnapsMovingFenceToSiblingEdge()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "a", X = 120, Y = 120, Width = 360, Height = 240 },
+                new FenceConfig { Id = "b", X = 489, Y = 118, Width = 260, Height = 160 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var changed = vm.SetFenceBounds(vm.Fences[1], 489, 118, 260, 160, 1200, 900);
+
+        Assert.True(changed);
+        Assert.Equal(480, vm.Fences[1].X);
+        Assert.Equal(120, vm.Fences[1].Y);
+    }
+
+    [Fact]
+    public void SetFenceBounds_ClampsResizeWithinDesktop()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { X = 1040, Y = 820, Width = 360, Height = 240 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var changed = vm.SetFenceBounds(vm.Fences[0], 1040, 820, 80, 40, 1200, 900);
+
+        Assert.True(changed);
+        Assert.Equal(980, vm.Fences[0].X);
+        Assert.Equal(780, vm.Fences[0].Y);
+        Assert.Equal(220, vm.Fences[0].Width);
+        Assert.Equal(120, vm.Fences[0].Height);
+    }
+
+    [Fact]
     public void GetSelectedItem_ReturnsVirtualDesktopItemWithoutFence()
     {
         var selected = new FenceItemConfig

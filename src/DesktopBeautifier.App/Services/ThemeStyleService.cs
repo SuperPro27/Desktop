@@ -37,6 +37,8 @@ public static class ThemeStyleService
         resources["FenceHeaderBorderBrush"] = CreateBrush(255, 255, 255, style.BorderOpacity * 0.56);
         resources["FenceItemHoverBrush"] = CreateBrush(255, 255, 255, style.ItemHoverOpacity);
         resources["FenceItemSelectedBrush"] = CreateBrush(125, 200, 255, style.SelectedItemOpacity);
+        resources["FenceDropTargetBrush"] = CreateBrush(28, 34, 38, Math.Min(1, style.Opacity + 0.10));
+        resources["FenceInsertionBrush"] = CreateBrush(125, 200, 255, 0.88);
         resources["FenceChromeButtonBrush"] = CreateBrush(255, 255, 255, 0.08);
         resources["FenceChromeButtonHoverBrush"] = CreateBrush(255, 255, 255, 0.16);
         resources["FenceChromeButtonPressedBrush"] = CreateBrush(255, 255, 255, 0.22);

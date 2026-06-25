@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.CompilerServices;
 using DesktopBeautifier.Models;
+using DesktopBeautifier.Services;
 
 namespace DesktopBeautifier.ViewModels;
 
@@ -137,6 +138,8 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     }
 
     public ObservableCollection<FenceItemConfig> Items { get; }
+
+    public FenceDragVisualState VisualState { get; } = new();
 
     public void ToggleCollapsed()
     {

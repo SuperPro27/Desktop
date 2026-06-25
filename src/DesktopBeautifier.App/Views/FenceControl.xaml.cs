@@ -108,6 +108,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
+        fence.VisualState.Clear();
         if (TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) &&
             sourceFenceId == fence.Id)
         {
@@ -238,15 +239,33 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
     private void OnFenceDragOver(object sender, System.Windows.DragEventArgs e)
     {
-        ApplyDragEffects(e);
+        if (DataContext is FenceViewModel fence)
+        {
+            ApplyDragEffects(e, fence, insertionBeforeItemId: null);
+        }
     }
 
     private void OnItemDragOver(object sender, System.Windows.DragEventArgs e)
     {
-        ApplyDragEffects(e);
+        if (DataContext is not FenceViewModel fence ||
+            (sender as FrameworkElement)?.DataContext is not FenceItemConfig targetItem)
+        {
+            return;
+        }
+
+        var insertionBeforeItemId =
+            TryGetDraggedFenceItem(e, out var sourceFenceId, out _) &&
+            sourceFenceId == fence.Id &&
+            fence.SortMode == "manual"
+                ? targetItem.Id
+                : null;
+        ApplyDragEffects(e, fence, insertionBeforeItemId);
     }
 
-    private static void ApplyDragEffects(System.Windows.DragEventArgs e)
+    private static void ApplyDragEffects(
+        System.Windows.DragEventArgs e,
+        FenceViewModel fence,
+        string? insertionBeforeItemId)
     {
         if (FenceDragData.HasInternalDragData(e.Data) ||
             e.Data.GetDataPresent(System.Windows.DataFormats.FileDrop))
@@ -254,7 +273,25 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             e.Effects = FenceDragData.HasInternalDragData(e.Data)
                 ? System.Windows.DragDropEffects.Move
                 : System.Windows.DragDropEffects.Copy;
+            fence.VisualState.IsDropTargetHighlighted = true;
+            fence.VisualState.InsertionBeforeItemId = insertionBeforeItemId;
             e.Handled = true;
+        }
+    }
+
+    private void OnFenceDragLeave(object sender, System.Windows.DragEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence)
+        {
+            fence.VisualState.Clear();
+        }
+    }
+
+    private void OnItemDragLeave(object sender, System.Windows.DragEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence)
+        {
+            fence.VisualState.InsertionBeforeItemId = null;
         }
     }
 
@@ -269,6 +306,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         if (TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) &&
             sourceFenceId == fence.Id)
         {
+            fence.VisualState.Clear();
             if (fence.MoveItemBefore(sourceItemId, targetItem.Id))
             {
                 (Window.GetWindow(this) as MainWindow)?.RequestSave();
@@ -295,9 +333,13 @@ public partial class FenceControl : System.Windows.Controls.UserControl
                     fence.Y,
                     fence.Width + e.HorizontalChange,
                     fence.Height + e.VerticalChange);
-                window.RequestSave();
             }
         }
+    }
+
+    private void OnResizeDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        (Window.GetWindow(this) as MainWindow)?.RequestSave();
     }
 
     private void OnDeleteFenceClick(object sender, RoutedEventArgs e)
