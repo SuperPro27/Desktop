@@ -194,7 +194,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     private void OnItemMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not FenceItemConfig item ||
-            Window.GetWindow(this) is not { } owner)
+            Window.GetWindow(this) is not MainWindow owner)
         {
             return;
         }
@@ -203,13 +203,18 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         SelectItem(item);
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        if (_shellContextMenu.TryShow(item.Path, owner, screenPoint))
+        if (_shellContextMenu.TryShow(item.Path, owner, screenPoint, out var action))
         {
-            (owner as MainWindow)?.ScheduleDesktopSync(item.Path);
+            if (action == ShellContextMenuAction.Rename)
+            {
+                owner.RenameItem(item);
+            }
+
+            owner.ScheduleDesktopSync(item.Path);
         }
         else
         {
-            ShowFallbackItemMenu(item.Path);
+            ShowFallbackItemMenu(item, owner);
         }
     }
 
@@ -302,13 +307,14 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         window.RequestSave();
     }
 
-    private void ShowFallbackItemMenu(string path)
+    private void ShowFallbackItemMenu(FenceItemConfig item, MainWindow owner)
     {
         var menu = new ContextMenu();
         var labels = ShellFallbackMenuLabels.Create();
-        menu.Items.Add(CreateMenuItem(labels[0], () => _launcher.Open(path)));
-        menu.Items.Add(CreateMenuItem(labels[1], () => OpenContainingFolder(path)));
-        menu.Items.Add(CreateMenuItem(labels[2], () => OpenProperties(path)));
+        menu.Items.Add(CreateMenuItem(labels[0], () => _launcher.Open(item.Path)));
+        menu.Items.Add(CreateMenuItem(labels[1], () => owner.RenameItem(item)));
+        menu.Items.Add(CreateMenuItem(labels[2], () => OpenContainingFolder(item.Path)));
+        menu.Items.Add(CreateMenuItem(labels[3], () => OpenProperties(item.Path)));
         menu.Placement = PlacementMode.MousePoint;
         menu.IsOpen = true;
     }

@@ -7,13 +7,27 @@ namespace DesktopBeautifier.Models;
 public sealed class FenceItemConfig : INotifyPropertyChanged
 {
     private bool _isSelected;
+    private string _path = string.Empty;
     private string _displayName = string.Empty;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Kind { get; set; } = "file";
-    public string Path { get; set; } = string.Empty;
+    public string Path
+    {
+        get => _path;
+        set
+        {
+            if (_path == value)
+            {
+                return;
+            }
+
+            _path = value;
+            OnPropertyChanged();
+        }
+    }
     public string DisplayName
     {
         get => _displayName;

@@ -11,20 +11,37 @@ public sealed class ShellContextMenuService
     private const uint CmfNormal = 0x00000000;
     private const uint TpmRightButton = 0x0002;
     private const uint TpmReturnCmd = 0x0100;
+    private const uint MfByPosition = 0x00000400;
+    private const uint MfSeparator = 0x00000800;
+    private const uint MfString = 0x00000000;
     private const int SwShownormal = 1;
     private const int WmNull = 0x0000;
+    private const uint RenameCommandId = 0x7FFF;
 
     public static ShellContextMenuPopupPolicy PopupPolicy { get; } = new(
         RequiresForegroundOwner: true,
         AfterCloseMessage: WmNull);
 
+    public static ShellContextMenuCustomCommands CustomCommands { get; } = new(
+        RenameLabel: "重命名",
+        RenameCommandId: RenameCommandId,
+        RenameInsertPosition: 1,
+        SeparatorInsertPosition: 2);
+
     public bool TryShow(string path, Window owner, WpfPoint screenPoint)
+    {
+        return TryShow(path, owner, screenPoint, out _);
+    }
+
+    public bool TryShow(string path, Window owner, WpfPoint screenPoint, out ShellContextMenuAction action)
     {
         if (!File.Exists(path) && !Directory.Exists(path))
         {
+            action = ShellContextMenuAction.None;
             return false;
         }
 
+        action = ShellContextMenuAction.None;
         var pidl = IntPtr.Zero;
         var hmenu = IntPtr.Zero;
         IShellFolder? shellFolder = null;
@@ -59,11 +76,13 @@ public sealed class ShellContextMenuService
             }
 
             const uint firstCommand = 1;
-            const uint lastCommand = 0x7FFF;
+            const uint lastCommand = RenameCommandId - 1;
             if (contextMenu.QueryContextMenu(hmenu, 0, firstCommand, lastCommand, CmfNormal) < 0)
             {
                 return false;
             }
+            InsertMenu(hmenu, CustomCommands.RenameInsertPosition, MfByPosition | MfString, RenameCommandId, CustomCommands.RenameLabel);
+            InsertMenu(hmenu, CustomCommands.SeparatorInsertPosition, MfByPosition | MfSeparator, 0, null);
 
             SetForegroundWindow(hwnd);
             var command = TrackPopupMenuEx(
@@ -77,6 +96,12 @@ public sealed class ShellContextMenuService
 
             if (command == 0)
             {
+                return true;
+            }
+
+            if (command == RenameCommandId)
+            {
+                action = ShellContextMenuAction.Rename;
                 return true;
             }
 
@@ -138,6 +163,14 @@ public sealed class ShellContextMenuService
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyMenu(IntPtr hMenu);
+
+    [DllImport("user32.dll", EntryPoint = "InsertMenuW", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool InsertMenu(
+        IntPtr hMenu,
+        uint uPosition,
+        uint uFlags,
+        uint uIDNewItem,
+        string? lpNewItem);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint TrackPopupMenuEx(
@@ -226,6 +259,18 @@ public sealed class ShellContextMenuService
     }
 }
 
+public enum ShellContextMenuAction
+{
+    None,
+    Rename
+}
+
 public sealed record ShellContextMenuPopupPolicy(
     bool RequiresForegroundOwner,
     int AfterCloseMessage);
+
+public sealed record ShellContextMenuCustomCommands(
+    string RenameLabel,
+    uint RenameCommandId,
+    uint RenameInsertPosition,
+    uint SeparatorInsertPosition);

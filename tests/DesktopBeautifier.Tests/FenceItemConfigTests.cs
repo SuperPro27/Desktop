@@ -15,4 +15,16 @@ public sealed class FenceItemConfigTests
 
         Assert.Contains(nameof(FenceItemConfig.DisplayName), changedProperties);
     }
+
+    [Fact]
+    public void Path_RaisesPropertyChanged()
+    {
+        var item = new FenceItemConfig { Path = "C:/old.url" };
+        var changedProperties = new List<string?>();
+        item.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        item.Path = "C:/new.url";
+
+        Assert.Contains(nameof(FenceItemConfig.Path), changedProperties);
+    }
 }
