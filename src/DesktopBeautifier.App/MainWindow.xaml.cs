@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         _store = store;
         _config = config;
         _desktopScanner = desktopScanner;
+        ApplyTheme();
         _saveDebounced = new DebouncedAction(TimeSpan.FromMilliseconds(500), () => _store.SaveAsync(_config));
         _desktopFolderWatcher = DesktopFolderWatcher.CreateDefault(SyncDesktopItemsFromWatcherAsync);
         _desktopLayerMaintenanceTimer = new DispatcherTimer(DispatcherPriority.Background)
@@ -70,6 +71,11 @@ public partial class MainWindow : Window
     public void RequestSave()
     {
         _saveDebounced.Trigger();
+    }
+
+    public void ApplyTheme()
+    {
+        ThemeStyleService.ApplyToResources(Resources, _config.Theme);
     }
 
     private void OnVirtualItemMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)

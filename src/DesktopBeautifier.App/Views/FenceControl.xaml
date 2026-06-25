@@ -13,7 +13,7 @@
             <Setter Property="Height" Value="22" />
             <Setter Property="Padding" Value="0" />
             <Setter Property="Foreground" Value="#D8FFFFFF" />
-            <Setter Property="Background" Value="#10FFFFFF" />
+            <Setter Property="Background" Value="{DynamicResource FenceChromeButtonBrush}" />
             <Setter Property="BorderBrush" Value="#22FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="FontSize" Value="15" />
@@ -34,11 +34,11 @@
             </Setter>
             <Style.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter Property="Background" Value="#22FFFFFF" />
+                    <Setter Property="Background" Value="{DynamicResource FenceChromeButtonHoverBrush}" />
                     <Setter Property="BorderBrush" Value="#44FFFFFF" />
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="#33FFFFFF" />
+                    <Setter Property="Background" Value="{DynamicResource FenceChromeButtonPressedBrush}" />
                 </Trigger>
             </Style.Triggers>
         </Style>
@@ -48,10 +48,10 @@
             MinWidth="220"
             Height="{Binding Height}"
             MinHeight="120"
-            CornerRadius="7"
-            BorderBrush="#36FFFFFF"
+            CornerRadius="{DynamicResource FenceCornerRadius}"
+            BorderBrush="{DynamicResource FenceBorderBrush}"
             BorderThickness="1"
-            Background="#7C171B20"
+            Background="{DynamicResource FenceBackgroundBrush}"
             MouseRightButtonDown="OnFenceMouseRightButtonDown"
             SnapsToDevicePixels="True">
         <Grid>
@@ -61,9 +61,10 @@
             </Grid.RowDefinitions>
 
             <Border Grid.Row="0"
-                    Background="#15101010"
-                    BorderBrush="#18FFFFFF"
+                    Background="{DynamicResource FenceHeaderBrush}"
+                    BorderBrush="{DynamicResource FenceHeaderBorderBrush}"
                     BorderThickness="0,0,0,1"
+                    CornerRadius="{DynamicResource FenceHeaderCornerRadius}"
                     MouseLeftButtonDown="OnTitleMouseLeftButtonDown">
                 <Grid>
                     <TextBlock Text="{Binding Title}"
@@ -99,7 +100,7 @@
                                     MinHeight="76"
                                     Margin="4"
                                     Padding="4"
-                                    CornerRadius="5"
+                                    CornerRadius="{DynamicResource FenceItemCornerRadius}"
                                     AllowDrop="True"
                                     DragOver="OnItemDragOver"
                                     Drop="OnItemDrop"
@@ -113,10 +114,10 @@
                                         <Setter Property="Background" Value="Transparent" />
                                         <Style.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter Property="Background" Value="#24FFFFFF" />
+                                                <Setter Property="Background" Value="{DynamicResource FenceItemHoverBrush}" />
                                             </Trigger>
                                             <DataTrigger Binding="{Binding IsSelected}" Value="True">
-                                                <Setter Property="Background" Value="#3D4B9FFF" />
+                                                <Setter Property="Background" Value="{DynamicResource FenceItemSelectedBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -159,7 +160,7 @@
                     <ControlTemplate>
                         <Border Width="13"
                                 Height="13"
-                                Background="#35FFFFFF"
+                                Background="{DynamicResource FenceResizeCornerBrush}"
                                 CornerRadius="2"
                                 Margin="0,0,3,3"
                                 Opacity="0.55" />

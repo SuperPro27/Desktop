@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Desktop Beautifier - Fences Visual Demo</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --fence-opacity: 0.58;
+      --fence-radius: 12px;
+      --fence-border: 0.28;
+      --header-opacity: 0.22;
+      --shadow-opacity: 0.18;
+      --panel-bg: rgba(18, 21, 24, var(--fence-opacity));
+      --panel-border: rgba(255, 255, 255, var(--fence-border));
+      --header-bg: rgba(255, 255, 255, var(--header-opacity));
+      --text: rgba(255, 255, 255, 0.95);
+      --muted: rgba(255, 255, 255, 0.66);
+      --soft: rgba(255, 255, 255, 0.1);
+      --accent: #7dc8ff;
+      --danger: #ff6d6d;
+      --font: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      font-family: var(--font);
+      background: #090a0c;
+    }
+
+    body {
+      background:
+        radial-gradient(circle at 68% 22%, rgba(255, 208, 116, 0.34), transparent 16rem),
+        radial-gradient(circle at 44% 84%, rgba(242, 70, 44, 0.28), transparent 26rem),
+        linear-gradient(118deg, rgba(18, 20, 28, 0.2) 0 34%, rgba(5, 6, 8, 0.62) 34% 100%),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' x2='1' y1='0' y2='1'%3E%3Cstop stop-color='%23222734'/%3E%3Cstop offset='.45' stop-color='%230b0c10'/%3E%3Cstop offset='1' stop-color='%2333232a'/%3E%3C/linearGradient%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='.12'/%3E%3CfeComponentTransfer%3E%3CfeFuncA type='table' tableValues='0 .08'/%3E%3C/feComponentTransfer%3E%3C/filter%3E%3C/defs%3E%3Crect width='1600' height='900' fill='url(%23g)'/%3E%3Cpath d='M-90 810 C260 630 294 360 612 476 C820 552 864 206 1085 102 C1282 10 1488 124 1708 -80 L1708 982 L-90 982 Z' fill='%23a7342f' opacity='.62'/%3E%3Cpath d='M545 920 C728 650 736 395 916 304 C1038 242 1148 312 1272 210 C1418 91 1542 32 1662 40 L1662 960 Z' fill='%23e06f38' opacity='.45'/%3E%3Cpath d='M678 892 C760 630 899 450 1032 452 C1168 456 1218 604 1376 568 C1497 541 1560 476 1680 495 L1680 960 L678 960 Z' fill='%23ffe2a4' opacity='.18'/%3E%3Cpath d='M-40 142 C245 100 342 258 506 186 C681 110 770 30 938 76 C1118 126 1160 250 1324 206 C1452 172 1532 56 1658 74' fill='none' stroke='%23ffffff' stroke-width='18' opacity='.05'/%3E%3Crect width='1600' height='900' filter='url(%23n)' opacity='.8'/%3E%3C/svg%3E");
+      background-size: cover;
+      background-position: center;
+      color: var(--text);
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    .desktop {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      min-width: 920px;
+      min-height: 620px;
+      padding: 26px 28px 72px;
+    }
+
+    .icon-grid {
+      position: absolute;
+      top: 22px;
+      left: 32px;
+      right: 360px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+      grid-auto-rows: 96px;
+      gap: 10px 18px;
+      align-items: start;
+      max-height: 208px;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    .desktop-icon,
+    .fence-icon {
+      display: grid;
+      justify-items: center;
+      align-content: start;
+      gap: 7px;
+      min-width: 0;
+      color: var(--text);
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.76), 0 0 8px rgba(0, 0, 0, 0.34);
+    }
+
+    .icon-art {
+      width: 50px;
+      height: 50px;
+      display: grid;
+      place-items: center;
+      border-radius: 13px;
+      background:
+        linear-gradient(150deg, rgba(255, 255, 255, 0.94), rgba(218, 230, 240, 0.74)),
+        var(--icon-bg, #315c7c);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 6px 14px rgba(0, 0, 0, 0.16);
+      overflow: hidden;
+      position: relative;
+    }
+
+    .icon-art::after {
+      content: attr(data-mark);
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--icon-fg, #101418);
+    }
+
+    .icon-art.round {
+      border-radius: 50%;
+    }
+
+    .icon-art.dark {
+      background: linear-gradient(145deg, #101317, #050607);
+    }
+
+    .icon-art.dark::after {
+      color: #f0f5ff;
+    }
+
+    .icon-art.blue {
+      background: linear-gradient(135deg, #00d1c6 0 34%, #2357d8 34% 100%);
+    }
+
+    .icon-art.green {
+      background: conic-gradient(from 140deg, #63d471, #23a6d5, #7253ff, #63d471);
+    }
+
+    .icon-art.gold {
+      background: linear-gradient(135deg, #ffdc6d, #ef9e31);
+    }
+
+    .icon-art.violet {
+      background: linear-gradient(135deg, #7b36c8, #2f1c65);
+    }
+
+    .icon-label {
+      width: 86px;
+      min-height: 30px;
+      text-align: center;
+      font-size: 14px;
+      line-height: 1.25;
+      overflow: hidden;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+
+    .fence {
+      position: absolute;
+      border: 1px solid var(--panel-border);
+      border-radius: var(--fence-radius);
+      background: var(--panel-bg);
+      box-shadow:
+        0 18px 44px rgba(0, 0, 0, var(--shadow-opacity)),
+        inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      overflow: hidden;
+      backdrop-filter: saturate(1.08);
+    }
+
+    .fence.work {
+      left: clamp(30px, 8vw, 138px);
+      top: 280px;
+      width: min(700px, calc(100vw - 880px));
+      height: 330px;
+    }
+
+    .fence.games {
+      right: 340px;
+      top: 250px;
+      width: min(500px, calc(100vw - 1040px));
+      min-width: 360px;
+      height: 268px;
+    }
+
+    .fence-header {
+      height: 36px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 10px 0 14px;
+      background: var(--header-bg);
+      border-bottom: 1px solid rgba(255, 255, 255, calc(var(--fence-border) * 0.56));
+    }
+
+    .fence-title {
+      flex: 1;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0;
+      color: rgba(255, 255, 255, 0.96);
+    }
+
+    .close {
+      width: 26px;
+      height: 24px;
+      padding: 0;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.9);
+      font-size: 18px;
+      line-height: 1;
+      cursor: default;
+    }
+
+    .close:hover {
+      border-color: rgba(255, 109, 109, 0.65);
+      background: rgba(255, 109, 109, 0.18);
+      color: white;
+    }
+
+    .fence-body {
+      height: calc(100% - 36px);
+      padding: 18px 20px;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+      grid-auto-rows: 92px;
+      gap: 12px 18px;
+      align-content: start;
+      overflow: hidden;
+    }
+
+    .fence-icon {
+      border-radius: 8px;
+      padding: 7px 5px 5px;
+    }
+
+    .fence-icon.selected,
+    .fence-icon:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .fence-icon .icon-art {
+      width: 52px;
+      height: 52px;
+    }
+
+    .fence-icon .icon-label {
+      width: 98px;
+      font-size: 14px;
+    }
+
+    .resize-corner {
+      position: absolute;
+      right: 7px;
+      bottom: 7px;
+      width: 15px;
+      height: 15px;
+      border-radius: 3px;
+      background: rgba(255, 255, 255, 0.2);
+      opacity: 0.72;
+    }
+
+    .fence-menu {
+      position: absolute;
+      left: min(47vw, 720px);
+      top: 322px;
+      width: 188px;
+      padding: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      border-radius: 7px;
+      background: rgba(35, 38, 42, 0.9);
+      box-shadow: 0 18px 34px rgba(0, 0, 0, 0.34);
+      z-index: 5;
+    }
+
+    .menu-item {
+      height: 35px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 10px;
+      border-radius: 5px;
+      font-size: 15px;
+      color: rgba(255, 255, 255, 0.94);
+    }
+
+    .menu-item:hover,
+    .menu-item.active {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .menu-separator {
+      height: 1px;
+      margin: 7px 4px;
+      background: rgba(255, 255, 255, 0.18);
+    }
+
+    .settings {
+      position: absolute;
+      right: 24px;
+      top: 24px;
+      width: 304px;
+      max-height: calc(100vh - 48px);
+      padding: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 10px;
+      background: rgba(16, 18, 21, 0.78);
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+      backdrop-filter: blur(8px) saturate(1.12);
+      overflow: auto;
+    }
+
+    .settings h1 {
+      margin: 0 0 4px;
+      font-size: 18px;
+      line-height: 1.25;
+      font-weight: 800;
+    }
+
+    .settings p {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.5;
+    }
+
+    .preset-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+      margin-bottom: 16px;
+    }
+
+    .preset {
+      height: 34px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.08);
+      color: rgba(255, 255, 255, 0.86);
+      cursor: pointer;
+    }
+
+    .preset.active {
+      border-color: rgba(125, 200, 255, 0.78);
+      background: rgba(125, 200, 255, 0.16);
+      color: white;
+    }
+
+    .field {
+      margin: 13px 0 15px;
+    }
+
+    .field label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 7px;
+      font-size: 13px;
+      color: rgba(255, 255, 255, 0.9);
+    }
+
+    .field output {
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+    }
+
+    .note {
+      margin-top: 14px;
+      padding: 10px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.07);
+      color: rgba(255, 255, 255, 0.74);
+      font-size: 12px;
+      line-height: 1.55;
+    }
+
+    .taskbar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 48px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      background: rgba(242, 244, 247, 0.88);
+      color: #18202a;
+      box-shadow: 0 -1px 0 rgba(255, 255, 255, 0.7);
+    }
+
+    .taskbar-icon {
+      width: 27px;
+      height: 27px;
+      border-radius: 7px;
+      background: linear-gradient(135deg, #168bff 0 48%, #0d5ed8 48% 100%);
+    }
+
+    .search {
+      width: 190px;
+      height: 32px;
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      border-radius: 18px;
+      background: white;
+      color: #6e7781;
+      font-size: 13px;
+      box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+    }
+
+    @media (max-width: 1180px) {
+      .desktop {
+        min-width: 760px;
+        overflow: auto;
+      }
+
+      .settings {
+        top: auto;
+        right: 18px;
+        bottom: 66px;
+        width: 286px;
+      }
+
+      .icon-grid {
+        right: 24px;
+        grid-template-columns: repeat(7, 78px);
+      }
+
+      .fence.work {
+        top: 252px;
+        width: 560px;
+      }
+
+      .fence.games {
+        left: 70px;
+        right: auto;
+        top: 596px;
+        width: 520px;
+      }
+
+      .fence-menu {
+        left: 388px;
+        top: 300px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="desktop" aria-label="Fences 风格视觉示例">
+    <section class="icon-grid" aria-label="虚拟桌面图标">
+      <div class="desktop-icon"><span class="icon-art dark" data-mark="V"></span><span class="icon-label">The Vow</span></div>
+      <div class="desktop-icon"><span class="icon-art blue" data-mark="A"></span><span class="icon-label">Antigravity IDE</span></div>
+      <div class="desktop-icon"><span class="icon-art gold" data-mark="B"></span><span class="icon-label">BazaarPlus</span></div>
+      <div class="desktop-icon"><span class="icon-art dark" data-mark="C"></span><span class="icon-label">Cursor</span></div>
+      <div class="desktop-icon"><span class="icon-art" data-mark="F"></span><span class="icon-label">Fork</span></div>
+      <div class="desktop-icon"><span class="icon-art violet round" data-mark="G"></span><span class="icon-label">GitHub Desktop</span></div>
+      <div class="desktop-icon"><span class="icon-art green round" data-mark="L"></span><span class="icon-label">Listary</span></div>
+      <div class="desktop-icon"><span class="icon-art" data-mark="T"></span><span class="icon-label">TRAE SOLO</span></div>
+      <div class="desktop-icon"><span class="icon-art dark" data-mark="U"></span><span class="icon-label">Unity 6000</span></div>
+      <div class="desktop-icon"><span class="icon-art blue" data-mark="W"></span><span class="icon-label">Wallpaper Engine</span></div>
+      <div class="desktop-icon"><span class="icon-art gold round" data-mark="S"></span><span class="icon-label">Steam</span></div>
+      <div class="desktop-icon"><span class="icon-art violet" data-mark="O"></span><span class="icon-label">Obsidian</span></div>
+    </section>
+
+    <section class="fence work" aria-label="工作分区">
+      <div class="fence-header">
+        <div class="fence-title">工作</div>
+        <button class="close" aria-label="删除分区">×</button>
+      </div>
+      <div class="fence-body">
+        <div class="fence-icon"><span class="icon-art blue" data-mark="飞"></span><span class="icon-label">飞书</span></div>
+        <div class="fence-icon selected"><span class="icon-art green round" data-mark="微"></span><span class="icon-label">企业微信</span></div>
+        <div class="fence-icon"><span class="icon-art" data-mark="传"></span><span class="icon-label">传屏助手</span></div>
+        <div class="fence-icon"><span class="icon-art dark" data-mark="U"></span><span class="icon-label">Unity 6000.0.75f1</span></div>
+        <div class="fence-icon"><span class="icon-art" data-mark="F"></span><span class="icon-label">Fork</span></div>
+        <div class="fence-icon"><span class="icon-art violet round" data-mark="GH"></span><span class="icon-label">GitHub Desktop</span></div>
+        <div class="fence-icon"><span class="icon-art dark" data-mark="C"></span><span class="icon-label">Cursor</span></div>
+        <div class="fence-icon"><span class="icon-art blue" data-mark="A"></span><span class="icon-label">Antigravity IDE</span></div>
+      </div>
+      <span class="resize-corner"></span>
+    </section>
+
+    <section class="fence games" aria-label="游戏分区">
+      <div class="fence-header">
+        <div class="fence-title">游戏</div>
+        <button class="close" aria-label="删除分区">×</button>
+      </div>
+      <div class="fence-body">
+        <div class="fence-icon"><span class="icon-art gold round" data-mark="S"></span><span class="icon-label">Steam</span></div>
+        <div class="fence-icon"><span class="icon-art violet" data-mark="M"></span><span class="icon-label">Madoka Magica</span></div>
+        <div class="fence-icon"><span class="icon-art dark" data-mark="P"></span><span class="icon-label">PotPlayer 64 bit</span></div>
+        <div class="fence-icon"><span class="icon-art green" data-mark="B"></span><span class="icon-label">Barrier</span></div>
+      </div>
+      <span class="resize-corner"></span>
+    </section>
+
+    <aside class="fence-menu" aria-label="分区右键菜单">
+      <div class="menu-item">重命名</div>
+      <div class="menu-item active">图标显示 <span>›</span></div>
+      <div class="menu-item">排序方式 <span>›</span></div>
+      <div class="menu-separator"></div>
+      <div class="menu-item">新建分区</div>
+    </aside>
+
+    <aside class="settings" aria-label="视觉设置面板">
+      <h1>视觉设置预览</h1>
+      <p>这些控件只影响当前网页示例，用来评估后续 WPF 主题参数。</p>
+
+      <div class="preset-row" role="group" aria-label="视觉预设">
+        <button class="preset active" data-preset="clear">清透</button>
+        <button class="preset" data-preset="solid">稳重</button>
+        <button class="preset" data-preset="low">低占用</button>
+      </div>
+
+      <div class="field">
+        <label for="opacity">分区透明度 <output id="opacityValue">58%</output></label>
+        <input id="opacity" type="range" min="34" max="86" value="58">
+      </div>
+
+      <div class="field">
+        <label for="radius">圆角 <output id="radiusValue">12px</output></label>
+        <input id="radius" type="range" min="4" max="20" value="12">
+      </div>
+
+      <div class="field">
+        <label for="border">边框强度 <output id="borderValue">28%</output></label>
+        <input id="border" type="range" min="10" max="56" value="28">
+      </div>
+
+      <div class="field">
+        <label for="header">标题栏透明度 <output id="headerValue">22%</output></label>
+        <input id="header" type="range" min="8" max="42" value="22">
+      </div>
+
+      <div class="note">建议正式版默认接近“清透”：边框清楚、背景不浑浊、标题栏存在感低。低占用模式会减少阴影和半透明层叠。</div>
+    </aside>
+
+    <footer class="taskbar" aria-label="任务栏示意">
+      <span class="taskbar-icon"></span>
+      <span class="search">搜索</span>
+      <span class="taskbar-icon" style="background:linear-gradient(135deg,#ffd45b,#f4a11d)"></span>
+      <span class="taskbar-icon" style="background:linear-gradient(135deg,#2bd4c8,#1f66e5)"></span>
+      <span class="taskbar-icon" style="background:linear-gradient(135deg,#8366ff,#351a88)"></span>
+    </footer>
+  </main>
+
+  <script>
+    const root = document.documentElement;
+    const fields = {
+      opacity: document.querySelector("#opacity"),
+      radius: document.querySelector("#radius"),
+      border: document.querySelector("#border"),
+      header: document.querySelector("#header")
+    };
+
+    const outputs = {
+      opacity: document.querySelector("#opacityValue"),
+      radius: document.querySelector("#radiusValue"),
+      border: document.querySelector("#borderValue"),
+      header: document.querySelector("#headerValue")
+    };
+
+    const presets = {
+      clear: { opacity: 58, radius: 12, border: 28, header: 22, shadow: 18 },
+      solid: { opacity: 74, radius: 9, border: 34, header: 28, shadow: 22 },
+      low: { opacity: 82, radius: 7, border: 22, header: 18, shadow: 8 }
+    };
+
+    function applyValues(values) {
+      fields.opacity.value = values.opacity;
+      fields.radius.value = values.radius;
+      fields.border.value = values.border;
+      fields.header.value = values.header;
+      root.style.setProperty("--shadow-opacity", String(values.shadow / 100));
+      refresh();
+    }
+
+    function refresh() {
+      const opacity = Number(fields.opacity.value);
+      const radius = Number(fields.radius.value);
+      const border = Number(fields.border.value);
+      const header = Number(fields.header.value);
+
+      root.style.setProperty("--fence-opacity", String(opacity / 100));
+      root.style.setProperty("--fence-radius", `${radius}px`);
+      root.style.setProperty("--fence-border", String(border / 100));
+      root.style.setProperty("--header-opacity", String(header / 100));
+
+      outputs.opacity.textContent = `${opacity}%`;
+      outputs.radius.textContent = `${radius}px`;
+      outputs.border.textContent = `${border}%`;
+      outputs.header.textContent = `${header}%`;
+    }
+
+    Object.values(fields).forEach((field) => {
+      field.addEventListener("input", () => {
+        document.querySelectorAll(".preset").forEach((button) => button.classList.remove("active"));
+        refresh();
+      });
+    });
+
+    document.querySelectorAll(".preset").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelectorAll(".preset").forEach((item) => item.classList.remove("active"));
+        button.classList.add("active");
+        applyValues(presets[button.dataset.preset]);
+      });
+    });
+
+    refresh();
+  </script>
+</body>
+</html>

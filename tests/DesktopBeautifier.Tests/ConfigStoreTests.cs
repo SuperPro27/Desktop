@@ -69,4 +69,29 @@ public sealed class ConfigStoreTests
         Assert.DoesNotContain("isSelected", json);
         Assert.False(restored.Fences[0].Items[0].IsSelected);
     }
+
+    [Fact]
+    public async Task LoadAsync_WhenThemeFieldsMissing_UsesThemeDefaults()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(path, """
+        {
+          "version": 2,
+          "theme": {},
+          "hideNativeDesktopIcons": true,
+          "startWithWindows": false,
+          "fences": []
+        }
+        """);
+        var store = new ConfigStore(path);
+
+        var config = await store.LoadAsync();
+
+        Assert.Equal(0.58, config.Theme.Opacity);
+        Assert.Equal(0.28, config.Theme.BorderOpacity);
+        Assert.Equal(0.22, config.Theme.HeaderOpacity);
+        Assert.True(config.Theme.DefaultShowLabels);
+    }
 }

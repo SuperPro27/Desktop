@@ -27,7 +27,9 @@ public sealed class MainViewModel
             Id = Guid.NewGuid().ToString("N"),
             Title = "新分区",
             X = 120 + Fences.Count * 24,
-            Y = 120 + Fences.Count * 24
+            Y = 120 + Fences.Count * 24,
+            IconSize = _config.Theme.DefaultIconSize,
+            ShowLabels = _config.Theme.DefaultShowLabels
         };
 
         _config.Fences.Add(config);

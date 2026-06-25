@@ -7,6 +7,7 @@ using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
 using Microsoft.Win32;
 using System.Windows.Threading;
+using DesktopBeautifier.Views;
 
 namespace DesktopBeautifier.App;
 
@@ -14,6 +15,7 @@ public partial class App : System.Windows.Application
 {
     private const string SingleInstanceName = @"Local\DesktopBeautifier.App";
     private Forms.NotifyIcon? _trayIcon;
+    private SettingsWindow? _settingsWindow;
     private SingleInstanceGuard? _singleInstanceGuard;
     private Drawing.Icon? _appIcon;
     private readonly DesktopIconVisibilityService _desktopIconVisibility = new();
@@ -134,6 +136,25 @@ public partial class App : System.Windows.Application
     private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config)
     {
         var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("设置", null, (_, _) =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                if (_settingsWindow is { IsVisible: true })
+                {
+                    _settingsWindow.Activate();
+                    return;
+                }
+
+                _settingsWindow = new SettingsWindow(config, () =>
+                {
+                    window.ApplyTheme();
+                    window.RequestSave();
+                });
+                _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+                _settingsWindow.Show();
+            });
+        });
         menu.Items.Add("新建分区", null, (_, _) =>
         {
             Dispatcher.Invoke(() =>

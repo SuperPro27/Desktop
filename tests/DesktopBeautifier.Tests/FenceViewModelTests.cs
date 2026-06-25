@@ -6,6 +6,25 @@ namespace DesktopBeautifier.Tests;
 public sealed class FenceViewModelTests
 {
     [Fact]
+    public void AddFence_AppliesThemeDefaultsToNewFence()
+    {
+        var config = new AppConfig
+        {
+            Theme = new ThemeConfig
+            {
+                DefaultIconSize = "large",
+                DefaultShowLabels = false
+            }
+        };
+        var viewModel = new MainViewModel(config);
+
+        var fence = viewModel.AddFence();
+
+        Assert.Equal("large", fence.IconSize);
+        Assert.False(fence.ShowLabels);
+    }
+
+    [Fact]
     public void ToggleCollapsed_UpdatesBackingConfig()
     {
         var config = new FenceConfig { Collapsed = false };
