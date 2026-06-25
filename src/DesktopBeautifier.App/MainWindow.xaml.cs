@@ -26,7 +26,14 @@ public partial class MainWindow : Window
     private readonly ShellContextMenuService _shellContextMenu = new();
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
+    private FenceViewModel? _activeFenceMenuFence;
+    private GlobalMouseDownHook? _fenceMenuMouseHook;
     private bool _suppressVirtualClick;
+    private bool _isDesktopDragSurfaceActive;
+    private const double FenceMenuWidth = 180;
+    private const double FenceMenuHeight = 146;
+    private const double FenceSubMenuWidth = 150;
+    private const double FenceSubMenuItemHeight = 34;
 
     public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config, DesktopScanner desktopScanner)
     {
@@ -135,8 +142,28 @@ public partial class MainWindow : Window
             viewModel.SetFenceBounds(fence, x, y, width, height, GetDesktopWidth(), GetDesktopHeight());
     }
 
+    public void ShowFenceMenu(FenceViewModel fence, System.Windows.Point position)
+    {
+        _activeFenceMenuFence = fence;
+        RefreshFenceMenuLabels();
+
+        var placement = FenceMenuPlacement.Clamp(
+            position.X,
+            position.Y,
+            FenceMenuWidth,
+            FenceMenuHeight,
+            GetDesktopWidth(),
+            GetDesktopHeight());
+        Canvas.SetLeft(FenceMenuPanel, placement.X);
+        Canvas.SetTop(FenceMenuPanel, placement.Y);
+        FenceSubMenuPanel.Visibility = Visibility.Collapsed;
+        FenceMenuOverlay.Visibility = Visibility.Visible;
+        StartFenceMenuDismissHook();
+    }
+
     private void ApplyDesktopSurfaceBrush(bool isHitTestingEnabled)
     {
+        _isDesktopDragSurfaceActive = isHitTestingEnabled;
         var brush = DesktopDragSurface.GetBrush(isHitTestingEnabled);
         Background = brush;
         DesktopSurface.Background = brush;
@@ -181,9 +208,19 @@ public partial class MainWindow : Window
             return;
         }
 
+        var isInsideMenu = IsFenceMenuElement(e.OriginalSource as DependencyObject);
+        if (FenceMenuOverlay.Visibility == Visibility.Visible && !isInsideMenu)
+        {
+            CloseFenceMenu();
+        }
+
         var isInsideIcon = FindAncestor<FenceItemConfig>(e.OriginalSource as DependencyObject) is not null;
         var isInsideFence = FindAncestor<FenceControl>(e.OriginalSource as DependencyObject) is not null;
-        if (DesktopMouseInteraction.ShouldClearSelection(isInsideIcon, isInsideFence))
+        if (DesktopMouseInteraction.ShouldClearSelection(
+            isInsideIcon,
+            isInsideFence,
+            isInsideMenu,
+            _isDesktopDragSurfaceActive))
         {
             viewModel.ClearSelection();
         }
@@ -242,6 +279,7 @@ public partial class MainWindow : Window
         SourceInitialized -= OnSourceInitialized;
         StateChanged -= OnWindowStateChanged;
         _desktopLayerMaintenanceTimer.Stop();
+        _fenceMenuMouseHook?.Dispose();
         _desktopFolderWatcher.Dispose();
         _saveDebounced.Dispose();
         base.OnClosed(e);
@@ -294,6 +332,263 @@ public partial class MainWindow : Window
         {
             WriteLayerTrace(_desktopWindowLayer.LastStatus);
         }
+    }
+
+    private void OnMainWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != System.Windows.Input.Key.Escape ||
+            FenceMenuOverlay.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        CloseFenceMenu();
+        e.Handled = true;
+    }
+
+    private void OnFenceMenuOverlayMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel &&
+            DesktopMouseInteraction.ShouldClearSelection(false, false, false, _isDesktopDragSurfaceActive))
+        {
+            viewModel.ClearSelection();
+        }
+
+        CloseFenceMenu();
+        e.Handled = true;
+    }
+
+    private void OnFenceMenuOverlayMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        CloseFenceMenu();
+        e.Handled = true;
+    }
+
+    private void OnFenceMenuPanelMouseButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+    }
+
+    private void OnFenceMenuSimpleItemMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        FenceSubMenuPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnFenceMenuIconDisplayMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        ShowFenceSubMenu(FenceMenuItemKind.IconDisplay, topOffset: 34);
+    }
+
+    private void OnFenceMenuSortModeMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        ShowFenceSubMenu(FenceMenuItemKind.SortMode, topOffset: 68);
+    }
+
+    private void OnFenceMenuRenameClick(object sender, RoutedEventArgs e)
+    {
+        if (_activeFenceMenuFence is not { } fence)
+        {
+            return;
+        }
+
+        CloseFenceMenu();
+        var dialog = new RenameFenceWindow(fence.Title)
+        {
+            Owner = this
+        };
+
+        if (dialog.ShowDialog() == true)
+        {
+            fence.Rename(dialog.FenceTitle);
+            RequestSave();
+        }
+    }
+
+    private void OnFenceMenuNewFenceClick(object sender, RoutedEventArgs e)
+    {
+        CloseFenceMenu();
+        if (DataContext is MainViewModel mainViewModel)
+        {
+            mainViewModel.AddFence();
+            RequestSave();
+        }
+    }
+
+    private void ShowFenceSubMenu(FenceMenuItemKind parentKind, double topOffset)
+    {
+        if (_activeFenceMenuFence is null)
+        {
+            return;
+        }
+
+        FenceSubMenuItems.Children.Clear();
+        var parent = FenceMenuModel.Create().Items.Single(item => item.Kind == parentKind);
+        foreach (var child in parent.Children)
+        {
+            var button = new System.Windows.Controls.Button
+            {
+                Content = GetFenceMenuLabel(child),
+                Style = (Style)Resources["FenceMenuButtonStyle"],
+                Tag = child.Kind
+            };
+            button.Click += OnFenceSubMenuItemClick;
+            FenceSubMenuItems.Children.Add(button);
+        }
+
+        var mainX = Canvas.GetLeft(FenceMenuPanel);
+        var mainY = Canvas.GetTop(FenceMenuPanel);
+        var subMenuHeight = parent.Children.Count * FenceSubMenuItemHeight + 2;
+        var desiredX = mainX + FenceMenuWidth;
+        if (desiredX + FenceSubMenuWidth + 8 > GetDesktopWidth())
+        {
+            desiredX = mainX - FenceSubMenuWidth;
+        }
+
+        var placement = FenceMenuPlacement.Clamp(
+            desiredX,
+            mainY + topOffset,
+            FenceSubMenuWidth,
+            subMenuHeight,
+            GetDesktopWidth(),
+            GetDesktopHeight());
+        Canvas.SetLeft(FenceSubMenuPanel, placement.X);
+        Canvas.SetTop(FenceSubMenuPanel, placement.Y);
+        FenceSubMenuPanel.Visibility = Visibility.Visible;
+    }
+
+    private void OnFenceSubMenuItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: FenceMenuItemKind kind })
+        {
+            return;
+        }
+
+        ExecuteFenceMenuCommand(kind);
+    }
+
+    private void ExecuteFenceMenuCommand(FenceMenuItemKind kind)
+    {
+        if (_activeFenceMenuFence is not { } fence)
+        {
+            return;
+        }
+
+        CloseFenceMenu();
+        switch (kind)
+        {
+            case FenceMenuItemKind.IconSmall:
+                fence.SetIconSize("small");
+                RequestSave();
+                break;
+            case FenceMenuItemKind.IconMedium:
+                fence.SetIconSize("medium");
+                RequestSave();
+                break;
+            case FenceMenuItemKind.IconLarge:
+                fence.SetIconSize("large");
+                RequestSave();
+                break;
+            case FenceMenuItemKind.ToggleLabels:
+                fence.ToggleShowLabels();
+                RequestSave();
+                break;
+            case FenceMenuItemKind.SortManual:
+                fence.SetSortMode("manual");
+                RequestSave();
+                break;
+            case FenceMenuItemKind.SortName:
+                fence.SetSortMode("name");
+                RequestSave();
+                break;
+            case FenceMenuItemKind.SortType:
+                fence.SetSortMode("type");
+                RequestSave();
+                break;
+            case FenceMenuItemKind.SortModifiedTime:
+                fence.SetSortMode("modifiedTime");
+                RequestSave();
+                break;
+        }
+    }
+
+    private void RefreshFenceMenuLabels()
+    {
+        FenceRenameButton.Content = "重命名";
+        FenceNewButton.Content = "新建分区";
+    }
+
+    private string GetFenceMenuLabel(FenceMenuItemModel item)
+    {
+        if (_activeFenceMenuFence is not { } fence)
+        {
+            return item.Label;
+        }
+
+        var isChecked = item.Kind switch
+        {
+            FenceMenuItemKind.IconSmall => fence.IconSize == "small",
+            FenceMenuItemKind.IconMedium => fence.IconSize == "medium",
+            FenceMenuItemKind.IconLarge => fence.IconSize == "large",
+            FenceMenuItemKind.ToggleLabels => fence.ShowLabels,
+            FenceMenuItemKind.SortManual => fence.SortMode == "manual",
+            FenceMenuItemKind.SortName => fence.SortMode == "name",
+            FenceMenuItemKind.SortType => fence.SortMode == "type",
+            FenceMenuItemKind.SortModifiedTime => fence.SortMode == "modifiedTime",
+            _ => false
+        };
+        return isChecked ? $"✓ {item.Label}" : $"   {item.Label}";
+    }
+
+    private void CloseFenceMenu()
+    {
+        _fenceMenuMouseHook?.Dispose();
+        _fenceMenuMouseHook = null;
+        FenceMenuOverlay.Visibility = Visibility.Collapsed;
+        FenceSubMenuPanel.Visibility = Visibility.Collapsed;
+        FenceSubMenuItems.Children.Clear();
+        _activeFenceMenuFence = null;
+    }
+
+    private void StartFenceMenuDismissHook()
+    {
+        _fenceMenuMouseHook?.Dispose();
+        _fenceMenuMouseHook = GlobalMouseDownHook.Start((x, y) =>
+        {
+            Dispatcher.BeginInvoke(
+                () => CloseFenceMenuFromGlobalMouseDown(new System.Windows.Point(x, y)),
+                DispatcherPriority.Send);
+        });
+    }
+
+    private void CloseFenceMenuFromGlobalMouseDown(System.Windows.Point screenPoint)
+    {
+        if (FenceMenuDismissal.ShouldDismissForGlobalMouseDown(
+            FenceMenuOverlay.Visibility == Visibility.Visible,
+            IsScreenPointInsideFenceMenu(screenPoint)))
+        {
+            CloseFenceMenu();
+        }
+    }
+
+    private bool IsScreenPointInsideFenceMenu(System.Windows.Point screenPoint)
+    {
+        return IsScreenPointInsideElement(FenceMenuPanel, screenPoint) ||
+            (FenceSubMenuPanel.Visibility == Visibility.Visible &&
+                IsScreenPointInsideElement(FenceSubMenuPanel, screenPoint));
+    }
+
+    private static bool IsScreenPointInsideElement(FrameworkElement element, System.Windows.Point screenPoint)
+    {
+        if (element.ActualWidth <= 0 || element.ActualHeight <= 0)
+        {
+            return false;
+        }
+
+        var topLeft = element.PointToScreen(new System.Windows.Point(0, 0));
+        return screenPoint.X >= topLeft.X &&
+            screenPoint.X <= topLeft.X + element.ActualWidth &&
+            screenPoint.Y >= topLeft.Y &&
+            screenPoint.Y <= topLeft.Y + element.ActualHeight;
     }
 
     private static void WriteLayerTrace(string message)
@@ -422,6 +717,24 @@ public partial class MainWindow : Window
         }
 
         return source is Visual or Visual3D ? VisualTreeHelper.GetParent(source) : null;
+    }
+
+    private bool IsFenceMenuElement(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source == FenceMenuOverlay ||
+                source == FenceMenuPanel ||
+                source == FenceSubMenuPanel ||
+                source == FenceSubMenuItems)
+            {
+                return true;
+            }
+
+            source = GetParent(source);
+        }
+
+        return false;
     }
 
     private static bool TryGetDraggedFenceItem(System.Windows.DragEventArgs e, out string sourceFenceId, out string sourceItemId)

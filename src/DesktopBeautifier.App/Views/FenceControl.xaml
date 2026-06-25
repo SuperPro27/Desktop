@@ -52,60 +52,8 @@
             BorderBrush="#36FFFFFF"
             BorderThickness="1"
             Background="#7C171B20"
+            MouseRightButtonDown="OnFenceMouseRightButtonDown"
             SnapsToDevicePixels="True">
-        <Border.ContextMenu>
-            <ContextMenu Opened="OnFenceContextMenuOpened">
-                <MenuItem Header="重命名" Click="OnRenameFenceClick" />
-                <MenuItem Header="图标显示">
-                    <MenuItem x:Name="SmallIconMenuItem"
-                              Header="小图标"
-                              Tag="small"
-                              IsCheckable="True"
-                              Click="OnIconSizeClick" />
-                    <MenuItem x:Name="MediumIconMenuItem"
-                              Header="中图标"
-                              Tag="medium"
-                              IsCheckable="True"
-                              Click="OnIconSizeClick" />
-                    <MenuItem x:Name="LargeIconMenuItem"
-                              Header="大图标"
-                              Tag="large"
-                              IsCheckable="True"
-                              Click="OnIconSizeClick" />
-                    <Separator />
-                    <MenuItem x:Name="ShowLabelsMenuItem"
-                              Header="显示名称"
-                              IsCheckable="True"
-                              Click="OnShowLabelsClick" />
-                </MenuItem>
-                <MenuItem Header="排序方式">
-                    <MenuItem x:Name="ManualSortMenuItem"
-                              Header="手动排序"
-                              Tag="manual"
-                              IsCheckable="True"
-                              Click="OnSortModeClick" />
-                    <MenuItem x:Name="NameSortMenuItem"
-                              Header="按名称"
-                              Tag="name"
-                              IsCheckable="True"
-                              Click="OnSortModeClick" />
-                    <MenuItem x:Name="TypeSortMenuItem"
-                              Header="按类型"
-                              Tag="type"
-                              IsCheckable="True"
-                              Click="OnSortModeClick" />
-                    <MenuItem x:Name="ModifiedTimeSortMenuItem"
-                              Header="按修改时间"
-                              Tag="modifiedTime"
-                              IsCheckable="True"
-                              Click="OnSortModeClick" />
-                </MenuItem>
-                <Separator />
-                <MenuItem Header="新建分区" Click="OnNewFenceClick" />
-                <MenuItem Header="删除分区" Click="OnDeleteFenceClick" />
-            </ContextMenu>
-        </Border.ContextMenu>
-
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="30" />

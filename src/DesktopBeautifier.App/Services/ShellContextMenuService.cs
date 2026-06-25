@@ -12,6 +12,11 @@ public sealed class ShellContextMenuService
     private const uint TpmRightButton = 0x0002;
     private const uint TpmReturnCmd = 0x0100;
     private const int SwShownormal = 1;
+    private const int WmNull = 0x0000;
+
+    public static ShellContextMenuPopupPolicy PopupPolicy { get; } = new(
+        RequiresForegroundOwner: true,
+        AfterCloseMessage: WmNull);
 
     public bool TryShow(string path, Window owner, WpfPoint screenPoint)
     {
@@ -60,6 +65,7 @@ public sealed class ShellContextMenuService
                 return false;
             }
 
+            SetForegroundWindow(hwnd);
             var command = TrackPopupMenuEx(
                 hmenu,
                 TpmRightButton | TpmReturnCmd,
@@ -67,6 +73,7 @@ public sealed class ShellContextMenuService
                 (int)screenPoint.Y,
                 hwnd,
                 IntPtr.Zero);
+            PostMessage(hwnd, PopupPolicy.AfterCloseMessage, IntPtr.Zero, IntPtr.Zero);
 
             if (command == 0)
             {
@@ -141,6 +148,12 @@ public sealed class ShellContextMenuService
         IntPtr hwnd,
         IntPtr lptpm);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hwnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
     [ComImport]
     [Guid("000214E6-0000-0000-C000-000000000046")]
     [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -212,3 +225,7 @@ public sealed class ShellContextMenuService
         public IntPtr hIcon;
     }
 }
+
+public sealed record ShellContextMenuPopupPolicy(
+    bool RequiresForegroundOwner,
+    int AfterCloseMessage);

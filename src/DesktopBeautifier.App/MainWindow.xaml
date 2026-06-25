@@ -18,6 +18,7 @@
         UseLayoutRounding="True"
         PreviewDragOver="OnDesktopSurfacePreviewDragOver"
         PreviewDrop="OnDesktopSurfacePreviewDrop"
+        PreviewKeyDown="OnMainWindowPreviewKeyDown"
         TextOptions.TextFormattingMode="Display"
         TextOptions.TextRenderingMode="ClearType">
     <Window.Resources>
@@ -32,6 +33,34 @@
                 <DataTrigger Binding="{Binding IsSelected}" Value="True">
                     <Setter Property="Background" Value="#3D4B9FFF" />
                 </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="FenceMenuButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="34" />
+            <Setter Property="Padding" Value="14,0" />
+            <Setter Property="HorizontalContentAlignment" Value="Left" />
+            <Setter Property="Foreground" Value="#F2FFFFFF" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Background" Value="#33FFFFFF" />
+                </Trigger>
+                <Trigger Property="IsPressed" Value="True">
+                    <Setter Property="Background" Value="#44FFFFFF" />
+                </Trigger>
             </Style.Triggers>
         </Style>
     </Window.Resources>
@@ -103,5 +132,53 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <Canvas x:Name="FenceMenuOverlay"
+                Panel.ZIndex="1000"
+                Width="{Binding ActualWidth, ElementName=DesktopSurface}"
+                Height="{Binding ActualHeight, ElementName=DesktopSurface}"
+                Background="Transparent"
+                Visibility="Collapsed"
+                MouseLeftButtonDown="OnFenceMenuOverlayMouseLeftButtonDown"
+                MouseRightButtonDown="OnFenceMenuOverlayMouseRightButtonDown">
+            <Border x:Name="FenceMenuPanel"
+                    Width="180"
+                    Background="#D92A2E33"
+                    BorderBrush="#66FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    MouseLeftButtonDown="OnFenceMenuPanelMouseButtonDown"
+                    MouseRightButtonDown="OnFenceMenuPanelMouseButtonDown">
+                <StackPanel>
+                    <Button x:Name="FenceRenameButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            MouseEnter="OnFenceMenuSimpleItemMouseEnter"
+                            Click="OnFenceMenuRenameClick" />
+                    <Button Content="图标显示  ›"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            MouseEnter="OnFenceMenuIconDisplayMouseEnter" />
+                    <Button Content="排序方式  ›"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            MouseEnter="OnFenceMenuSortModeMouseEnter" />
+                    <Border Height="1"
+                            Margin="8,3"
+                            Background="#33FFFFFF" />
+                    <Button x:Name="FenceNewButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            MouseEnter="OnFenceMenuSimpleItemMouseEnter"
+                            Click="OnFenceMenuNewFenceClick" />
+                </StackPanel>
+            </Border>
+            <Border x:Name="FenceSubMenuPanel"
+                    Width="150"
+                    Visibility="Collapsed"
+                    Background="#D92A2E33"
+                    BorderBrush="#66FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    MouseLeftButtonDown="OnFenceMenuPanelMouseButtonDown"
+                    MouseRightButtonDown="OnFenceMenuPanelMouseButtonDown">
+                <StackPanel x:Name="FenceSubMenuItems" />
+            </Border>
+        </Canvas>
     </Canvas>
 </Window>

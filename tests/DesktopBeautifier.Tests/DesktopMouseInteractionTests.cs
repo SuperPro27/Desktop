@@ -24,4 +24,26 @@ public sealed class DesktopMouseInteractionTests
     {
         Assert.Equal(expected, DesktopMouseInteraction.ShouldClearSelection(isInsideIcon, isInsideFence));
     }
+
+    [Theory]
+    [InlineData(false, false, false, false, true)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(false, false, true, false, false)]
+    [InlineData(false, false, false, true, false)]
+    public void ShouldClearSelection_OnlyClearsTrueDesktopBlankClicks(
+        bool isInsideIcon,
+        bool isInsideFence,
+        bool isInsideMenu,
+        bool isDragging,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            DesktopMouseInteraction.ShouldClearSelection(
+                isInsideIcon,
+                isInsideFence,
+                isInsideMenu,
+                isDragging));
+    }
 }

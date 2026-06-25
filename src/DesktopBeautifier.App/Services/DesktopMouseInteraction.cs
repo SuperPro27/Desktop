@@ -11,4 +11,16 @@ public static class DesktopMouseInteraction
     {
         return !isInsideIcon && !isInsideFence;
     }
+
+    public static bool ShouldClearSelection(
+        bool isInsideIcon,
+        bool isInsideFence,
+        bool isInsideMenu,
+        bool isDragging)
+    {
+        return !isInsideIcon &&
+            !isInsideFence &&
+            !isInsideMenu &&
+            !isDragging;
+    }
 }
