@@ -5,6 +5,8 @@
              AllowDrop="True"
              DragOver="OnFenceDragOver"
              Drop="OnDrop"
+             MouseEnter="OnFenceMouseEnter"
+             MouseLeave="OnFenceMouseLeave"
              SnapsToDevicePixels="True"
              UseLayoutRounding="True">
     <UserControl.Resources>

@@ -83,6 +83,24 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         e.Handled = true;
     }
 
+    private void OnFenceMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence &&
+            Window.GetWindow(this) is MainWindow window)
+        {
+            window.SetKeyboardTargetFence(fence);
+        }
+    }
+
+    private void OnFenceMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (DataContext is FenceViewModel fence &&
+            Window.GetWindow(this) is MainWindow window)
+        {
+            window.ClearKeyboardTargetFence(fence);
+        }
+    }
+
     private void OnDrop(object sender, System.Windows.DragEventArgs e)
     {
         if (DataContext is not FenceViewModel fence)

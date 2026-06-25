@@ -428,4 +428,108 @@ public sealed class MainViewModelTests
         Assert.Equal(0, vm.Fences[0].X);
         Assert.Equal(660, vm.Fences[0].Y);
     }
+
+    [Fact]
+    public void GetSelectedItem_ReturnsVirtualDesktopItemWithoutFence()
+    {
+        var selected = new FenceItemConfig
+        {
+            Id = "desktop-item",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(new AppConfig(), [selected]);
+        vm.SelectItem(selected);
+
+        var context = vm.GetSelectedItem();
+
+        Assert.NotNull(context);
+        Assert.Same(selected, context.Item);
+        Assert.Null(context.Fence);
+    }
+
+    [Fact]
+    public void GetSelectedItem_ReturnsFenceItemWithOwningFence()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "work",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Id = "fence-item",
+                            Path = "C:/Users/name/Desktop/Cursor.lnk",
+                            DisplayName = "Cursor",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+        vm.SelectItem(vm.Fences[0].Items[0]);
+
+        var context = vm.GetSelectedItem();
+
+        Assert.NotNull(context);
+        Assert.Same(vm.Fences[0].Items[0], context.Item);
+        Assert.Same(vm.Fences[0], context.Fence);
+    }
+
+    [Fact]
+    public void GetSelectedItem_ReturnsNullWithoutSelection()
+    {
+        var vm = new MainViewModel(new AppConfig());
+
+        var context = vm.GetSelectedItem();
+
+        Assert.Null(context);
+    }
+
+    [Fact]
+    public void AddDesktopItem_AddsNewVirtualDesktopItem()
+    {
+        var vm = new MainViewModel(new AppConfig());
+
+        var item = vm.AddDesktopItem("C:/Users/name/Desktop/Age of Wonders 4.url");
+
+        Assert.Single(vm.DesktopItems);
+        Assert.Same(item, vm.DesktopItems[0]);
+        Assert.Equal("Age of Wonders 4", item.DisplayName);
+    }
+
+    [Fact]
+    public void AddDesktopItem_ReturnsExistingFenceItemWithoutDuplicatingVirtualDesktop()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Path = "C:/Users/name/Desktop/Fork.lnk",
+                            DisplayName = "Fork",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var item = vm.AddDesktopItem("C:/Users/name/Desktop/Fork.lnk");
+
+        Assert.Empty(vm.DesktopItems);
+        Assert.Same(vm.Fences[0].Items[0], item);
+    }
 }

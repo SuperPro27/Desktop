@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
 using System.Windows.Threading;
@@ -24,12 +26,17 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _desktopLayerMaintenanceTimer;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
+    private readonly DesktopClipboardService _clipboard = new();
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
     private FenceViewModel? _activeFenceMenuFence;
+    private FenceViewModel? _keyboardTargetFence;
     private GlobalMouseDownHook? _fenceMenuMouseHook;
+    private GlobalMouseDownHook? _keyboardInteractionMouseHook;
+    private GlobalKeyboardHook? _keyboardHook;
     private bool _suppressVirtualClick;
     private bool _isDesktopDragSurfaceActive;
+    private bool _desktopKeyboardSessionActive;
     private const double FenceMenuWidth = 180;
     private const double FenceMenuHeight = 146;
     private const double FenceSubMenuWidth = 150;
@@ -150,6 +157,8 @@ public partial class MainWindow : Window
 
     public void ShowFenceMenu(FenceViewModel fence, System.Windows.Point position)
     {
+        FocusDesktopSurface();
+        StartDesktopKeyboardSession();
         _activeFenceMenuFence = fence;
         RefreshFenceMenuLabels();
 
@@ -165,6 +174,19 @@ public partial class MainWindow : Window
         FenceSubMenuPanel.Visibility = Visibility.Collapsed;
         FenceMenuOverlay.Visibility = Visibility.Visible;
         StartFenceMenuDismissHook();
+    }
+
+    public void SetKeyboardTargetFence(FenceViewModel fence)
+    {
+        _keyboardTargetFence = fence;
+    }
+
+    public void ClearKeyboardTargetFence(FenceViewModel fence)
+    {
+        if (ReferenceEquals(_keyboardTargetFence, fence))
+        {
+            _keyboardTargetFence = null;
+        }
     }
 
     private void ApplyDesktopSurfaceBrush(bool isHitTestingEnabled)
@@ -219,7 +241,9 @@ public partial class MainWindow : Window
             return;
         }
 
+        StartDesktopKeyboardSession();
         var isInsideMenu = IsFenceMenuElement(e.OriginalSource as DependencyObject);
+        FocusDesktopSurface();
         if (FenceMenuOverlay.Visibility == Visibility.Visible && !isInsideMenu)
         {
             CloseFenceMenu();
@@ -291,6 +315,8 @@ public partial class MainWindow : Window
         StateChanged -= OnWindowStateChanged;
         _desktopLayerMaintenanceTimer.Stop();
         _fenceMenuMouseHook?.Dispose();
+        _keyboardInteractionMouseHook?.Dispose();
+        _keyboardHook?.Dispose();
         _desktopFolderWatcher.Dispose();
         _saveDebounced.Dispose();
         base.OnClosed(e);
@@ -347,13 +373,13 @@ public partial class MainWindow : Window
 
     private void OnMainWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
-        if (e.Key != System.Windows.Input.Key.Escape ||
-            FenceMenuOverlay.Visibility != Visibility.Visible)
+        var command = DesktopKeyboardShortcuts.FromKey(e.Key, System.Windows.Input.Keyboard.Modifiers);
+        if (!ShouldHandleKeyboardCommand(command))
         {
             return;
         }
 
-        CloseFenceMenu();
+        HandleKeyboardCommand(command);
         e.Handled = true;
     }
 
@@ -558,6 +584,7 @@ public partial class MainWindow : Window
         FenceSubMenuPanel.Visibility = Visibility.Collapsed;
         FenceSubMenuItems.Children.Clear();
         _activeFenceMenuFence = null;
+        StopDesktopKeyboardSessionIfIdle();
     }
 
     private void StartFenceMenuDismissHook()
@@ -623,8 +650,247 @@ public partial class MainWindow : Window
     {
         if (DataContext is MainViewModel viewModel)
         {
+            FocusDesktopSurface();
+            StartDesktopKeyboardSession();
             viewModel.SelectItem(item);
         }
+    }
+
+    private void FocusDesktopSurface()
+    {
+        if (DesktopSurface.Focusable)
+        {
+            DesktopSurface.Focus();
+            System.Windows.Input.Keyboard.Focus(DesktopSurface);
+        }
+    }
+
+    private void HandleKeyboardCommand(DesktopKeyboardCommand command)
+    {
+        if (command == DesktopKeyboardCommand.Cancel)
+        {
+            HandleCancelKeyboardCommand();
+            return;
+        }
+
+        if (command == DesktopKeyboardCommand.Paste)
+        {
+            PasteClipboardFiles();
+            return;
+        }
+
+        if (DataContext is not MainViewModel viewModel ||
+            viewModel.GetSelectedItem() is not { } selectedItem)
+        {
+            return;
+        }
+
+        switch (command)
+        {
+            case DesktopKeyboardCommand.Rename:
+                RenameItem(selectedItem.Item);
+                break;
+            case DesktopKeyboardCommand.Delete:
+                DeleteSelectedItem(viewModel, selectedItem.Item);
+                break;
+            case DesktopKeyboardCommand.Copy:
+                _clipboard.SetFiles([selectedItem.Item.Path], move: false);
+                break;
+            case DesktopKeyboardCommand.Cut:
+                _clipboard.SetFiles([selectedItem.Item.Path], move: true);
+                break;
+            case DesktopKeyboardCommand.Open:
+                _launcher.Open(selectedItem.Item.Path);
+                break;
+        }
+    }
+
+    private void HandleCancelKeyboardCommand()
+    {
+        if (FenceMenuOverlay.Visibility == Visibility.Visible)
+        {
+            CloseFenceMenu();
+            return;
+        }
+
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.ClearSelection();
+        }
+
+        _desktopKeyboardSessionActive = false;
+        StopDesktopKeyboardSessionIfIdle();
+    }
+
+    private void DeleteSelectedItem(MainViewModel viewModel, FenceItemConfig item)
+    {
+        var result = System.Windows.MessageBox.Show(
+            this,
+            $"确定要删除“{item.DisplayName}”吗？\n\n该项目会被移入回收站。",
+            "删除图标",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Warning);
+        if (result != MessageBoxResult.Yes)
+        {
+            return;
+        }
+
+        DesktopItemDeleteService.MoveToRecycleBin(item.Path);
+        if (viewModel.RemoveItemByPath(item.Path))
+        {
+            RequestSave();
+        }
+
+        ScheduleDesktopSync(item.Path);
+        StopDesktopKeyboardSessionIfIdle();
+    }
+
+    private void PasteClipboardFiles()
+    {
+        if (DataContext is not MainViewModel viewModel ||
+            _clipboard.GetFiles() is not { } clipboardFiles)
+        {
+            return;
+        }
+
+        var targetDirectory = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var pastedPaths = DesktopFilePasteService.PasteFiles(clipboardFiles.Paths, targetDirectory, clipboardFiles.Move);
+        if (pastedPaths.Count == 0)
+        {
+            return;
+        }
+
+        if (clipboardFiles.Move)
+        {
+            foreach (var sourcePath in clipboardFiles.Paths)
+            {
+                viewModel.RemoveItemByPath(sourcePath);
+            }
+        }
+
+        var targetFence = ResolvePasteTargetFence(viewModel);
+        foreach (var pastedPath in pastedPaths)
+        {
+            if (targetFence is not null)
+            {
+                targetFence.AddItem(pastedPath);
+                viewModel.RemoveDesktopItemByPath(pastedPath);
+            }
+            else
+            {
+                viewModel.AddDesktopItem(pastedPath);
+            }
+        }
+
+        RequestSave();
+        SyncDesktopItemsFromScanner();
+    }
+
+    private FenceViewModel? ResolvePasteTargetFence(MainViewModel viewModel)
+    {
+        if (_keyboardTargetFence is not null)
+        {
+            return _keyboardTargetFence;
+        }
+
+        return viewModel.GetSelectedItem()?.Fence;
+    }
+
+    private void StartDesktopKeyboardSession()
+    {
+        _desktopKeyboardSessionActive = true;
+        _keyboardHook ??= GlobalKeyboardHook.Start(OnGlobalKeyboardDown);
+        _keyboardInteractionMouseHook ??= GlobalMouseDownHook.Start((x, y) =>
+        {
+            Dispatcher.BeginInvoke(
+                () => CloseDesktopKeyboardSessionFromGlobalMouseDown(new System.Windows.Point(x, y)),
+                DispatcherPriority.Send);
+        });
+    }
+
+    private void StopDesktopKeyboardSessionIfIdle()
+    {
+        if (HasDesktopKeyboardInteraction())
+        {
+            return;
+        }
+
+        _keyboardHook?.Dispose();
+        _keyboardHook = null;
+        _keyboardInteractionMouseHook?.Dispose();
+        _keyboardInteractionMouseHook = null;
+    }
+
+    private bool OnGlobalKeyboardDown(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys modifiers)
+    {
+        var handled = false;
+        Dispatcher.Invoke(() =>
+        {
+            var command = DesktopKeyboardShortcuts.FromKey(key, modifiers);
+            if (!ShouldHandleKeyboardCommand(command))
+            {
+                handled = false;
+                return;
+            }
+
+            HandleKeyboardCommand(command);
+            handled = true;
+        });
+        return handled;
+    }
+
+    private bool ShouldHandleKeyboardCommand(DesktopKeyboardCommand command)
+    {
+        return DesktopKeyboardCapturePolicy.ShouldHandleCommand(
+            _desktopKeyboardSessionActive,
+            DataContext is MainViewModel viewModel && viewModel.GetSelectedItem() is not null,
+            FenceMenuOverlay.Visibility == Visibility.Visible,
+            command);
+    }
+
+    private bool HasDesktopKeyboardInteraction()
+    {
+        return _desktopKeyboardSessionActive &&
+            ((DataContext is MainViewModel viewModel && viewModel.GetSelectedItem() is not null) ||
+                FenceMenuOverlay.Visibility == Visibility.Visible);
+    }
+
+    private void CloseDesktopKeyboardSessionFromGlobalMouseDown(System.Windows.Point screenPoint)
+    {
+        if (IsScreenPointOverMainWindow(screenPoint))
+        {
+            return;
+        }
+
+        if (FenceMenuOverlay.Visibility == Visibility.Visible)
+        {
+            CloseFenceMenu();
+        }
+
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.ClearSelection();
+        }
+
+        _desktopKeyboardSessionActive = false;
+        StopDesktopKeyboardSessionIfIdle();
+    }
+
+    private bool IsScreenPointOverMainWindow(System.Windows.Point screenPoint)
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        var hitWindow = WindowFromPoint(new NativePoint((int)Math.Round(screenPoint.X), (int)Math.Round(screenPoint.Y)));
+        if (hitWindow == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        return GetAncestor(hitWindow, GaRoot) == hwnd;
     }
 
     public void ScheduleDesktopSync(string changedPath)
@@ -784,4 +1050,25 @@ public partial class MainWindow : Window
         sourceItemId = e.Data.GetData(FenceDragData.SourceItemIdFormat) as string ?? string.Empty;
         return sourceFenceId.Length > 0 && sourceItemId.Length > 0;
     }
+
+    private const int GaRoot = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct NativePoint
+    {
+        public NativePoint(int x, int y)
+        {
+            X = x;
+            Y = y;
+        }
+
+        public readonly int X;
+        public readonly int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, int flags);
 }

@@ -66,6 +66,7 @@
     </Window.Resources>
     <Canvas x:Name="DesktopSurface"
             AllowDrop="True"
+            Focusable="True"
             Background="Transparent"
             PreviewDragOver="OnDesktopSurfacePreviewDragOver"
             PreviewDrop="OnDesktopSurfacePreviewDrop"

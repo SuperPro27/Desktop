@@ -63,6 +63,54 @@ public sealed class MainViewModel
         }
     }
 
+    public SelectedDesktopItemContext? GetSelectedItem()
+    {
+        var desktopItem = DesktopItems.FirstOrDefault(item => item.IsSelected);
+        if (desktopItem is not null)
+        {
+            return new SelectedDesktopItemContext(desktopItem, null);
+        }
+
+        foreach (var fence in Fences)
+        {
+            var fenceItem = fence.Items.FirstOrDefault(item => item.IsSelected);
+            if (fenceItem is not null)
+            {
+                return new SelectedDesktopItemContext(fenceItem, fence);
+            }
+        }
+
+        return null;
+    }
+
+    public FenceItemConfig AddDesktopItem(string path)
+    {
+        var existingItem = DesktopItems.FirstOrDefault(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));
+        if (existingItem is not null)
+        {
+            return existingItem;
+        }
+
+        foreach (var fence in Fences)
+        {
+            var fencedItem = fence.Items.FirstOrDefault(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase));
+            if (fencedItem is not null)
+            {
+                return fencedItem;
+            }
+        }
+
+        var item = new FenceItemConfig
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            Kind = Directory.Exists(path) ? "folder" : "file",
+            Path = path,
+            DisplayName = DesktopItemNames.FromPath(path)
+        };
+        DesktopItems.Add(item);
+        return item;
+    }
+
     public bool RemoveItem(string fenceId, string itemId)
     {
         var fence = Fences.FirstOrDefault(item => item.Id == fenceId);
