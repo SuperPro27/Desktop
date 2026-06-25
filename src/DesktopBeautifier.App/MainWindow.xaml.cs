@@ -341,6 +341,11 @@ public partial class MainWindow : Window
             viewModel.ClearSelection();
         }
 
+        if (FenceInteractionPolicy.ShouldEndKeyboardSessionOnWindowDeactivated())
+        {
+            EndDesktopKeyboardSession();
+        }
+
         base.OnDeactivated(e);
     }
 
@@ -821,22 +826,32 @@ public partial class MainWindow : Window
         _keyboardInteractionMouseHook = null;
     }
 
+    private void EndDesktopKeyboardSession()
+    {
+        _desktopKeyboardSessionActive = false;
+        _keyboardHook?.Dispose();
+        _keyboardHook = null;
+        _keyboardInteractionMouseHook?.Dispose();
+        _keyboardInteractionMouseHook = null;
+    }
+
     private bool OnGlobalKeyboardDown(System.Windows.Input.Key key, System.Windows.Input.ModifierKeys modifiers)
     {
-        var handled = false;
-        Dispatcher.Invoke(() =>
+        var command = DesktopKeyboardShortcuts.FromKey(key, modifiers);
+        if (command == DesktopKeyboardCommand.None)
         {
-            var command = DesktopKeyboardShortcuts.FromKey(key, modifiers);
-            if (!ShouldHandleKeyboardCommand(command))
-            {
-                handled = false;
-                return;
-            }
+            return false;
+        }
 
-            HandleKeyboardCommand(command);
-            handled = true;
-        });
-        return handled;
+        var shouldHandle = false;
+        Dispatcher.Invoke(() => shouldHandle = ShouldHandleKeyboardCommand(command));
+        if (!shouldHandle)
+        {
+            return false;
+        }
+
+        Dispatcher.BeginInvoke(() => HandleKeyboardCommand(command), DispatcherPriority.Input);
+        return true;
     }
 
     private bool ShouldHandleKeyboardCommand(DesktopKeyboardCommand command)
@@ -873,7 +888,7 @@ public partial class MainWindow : Window
         }
 
         _desktopKeyboardSessionActive = false;
-        StopDesktopKeyboardSessionIfIdle();
+        EndDesktopKeyboardSession();
     }
 
     private bool IsScreenPointOverMainWindow(System.Windows.Point screenPoint)

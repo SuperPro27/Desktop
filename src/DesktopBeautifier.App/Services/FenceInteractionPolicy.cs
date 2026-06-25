@@ -11,4 +11,9 @@ public static class FenceInteractionPolicy
     {
         return !isPointerInsideMainWindow;
     }
+
+    public static bool ShouldEndKeyboardSessionOnWindowDeactivated()
+    {
+        return true;
+    }
 }

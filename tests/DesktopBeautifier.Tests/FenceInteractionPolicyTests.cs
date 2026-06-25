@@ -31,4 +31,10 @@ public sealed class FenceInteractionPolicyTests
 
         Assert.Equal(expected, shouldEnd);
     }
+
+    [Fact]
+    public void ShouldEndKeyboardSessionOnWindowDeactivated_ReturnsTrue()
+    {
+        Assert.True(FenceInteractionPolicy.ShouldEndKeyboardSessionOnWindowDeactivated());
+    }
 }

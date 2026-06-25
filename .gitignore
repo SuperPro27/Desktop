@@ -3,3 +3,5 @@ obj/
 .vs/
 .worktrees/
 .learnings/
+publish/DesktopBeautifier-win-x64/
+publish/installer/

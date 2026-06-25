@@ -43,6 +43,11 @@ public sealed class GlobalKeyboardHook : IDisposable
             var info = Marshal.PtrToStructure<KeyboardHookStruct>(lParam);
             var key = KeyInterop.KeyFromVirtualKey(info.VirtualKeyCode);
             var modifiers = GetModifiers();
+            if (!ShouldForwardToUi(key, modifiers))
+            {
+                return CallNextHookEx(_hook, code, wParam, lParam);
+            }
+
             if (_onKeyDown(key, modifiers))
             {
                 return new IntPtr(1);
@@ -55,6 +60,11 @@ public sealed class GlobalKeyboardHook : IDisposable
     private static bool IsKeyDownMessage(int message)
     {
         return message is WmKeyDown or WmSysKeyDown;
+    }
+
+    public static bool ShouldForwardToUi(Key key, ModifierKeys modifiers)
+    {
+        return DesktopKeyboardShortcuts.FromKey(key, modifiers) != DesktopKeyboardCommand.None;
     }
 
     private static ModifierKeys GetModifiers()
