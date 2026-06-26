@@ -23,4 +23,9 @@ public static class DesktopMouseInteraction
             !isInsideMenu &&
             !isDragging;
     }
+
+    public static bool ShouldStartKeyboardSession(bool isInsideMenu)
+    {
+        return !isInsideMenu;
+    }
 }

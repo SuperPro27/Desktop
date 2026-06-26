@@ -37,4 +37,22 @@ public sealed class FenceInteractionPolicyTests
     {
         Assert.True(FenceInteractionPolicy.ShouldEndKeyboardSessionOnWindowDeactivated());
     }
+
+    [Fact]
+    public void ShouldUseGlobalHooksForFenceMenu_ReturnsFalse()
+    {
+        Assert.False(FenceInteractionPolicy.ShouldUseGlobalHooksForFenceMenu());
+    }
+
+    [Fact]
+    public void ShouldCloseFenceMenuOnWindowDeactivated_ReturnsTrue()
+    {
+        Assert.True(FenceInteractionPolicy.ShouldCloseFenceMenuOnWindowDeactivated());
+    }
+
+    [Fact]
+    public void ShouldSuspendDesktopKeyboardHooksForFenceMenu_ReturnsTrue()
+    {
+        Assert.True(FenceInteractionPolicy.ShouldSuspendDesktopKeyboardHooksForFenceMenu());
+    }
 }

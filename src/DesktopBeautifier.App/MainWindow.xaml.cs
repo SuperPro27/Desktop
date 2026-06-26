@@ -26,6 +26,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _desktopLayerMaintenanceTimer;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
+    private readonly ShellContextMenuWarmupService _shellContextMenuWarmup;
     private readonly DesktopClipboardService _clipboard = new();
     private System.Windows.Point _virtualDragStart;
     private FenceItemConfig? _virtualDragItem;
@@ -37,6 +38,7 @@ public partial class MainWindow : Window
     private bool _suppressVirtualClick;
     private bool _isDesktopDragSurfaceActive;
     private bool _desktopKeyboardSessionActive;
+    private bool _hasWarmedFenceMenu;
     private const double FenceMenuWidth = 180;
     private const double FenceMenuHeight = 146;
     private const double FenceSubMenuWidth = 150;
@@ -44,6 +46,7 @@ public partial class MainWindow : Window
 
     public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config, DesktopScanner desktopScanner)
     {
+        _shellContextMenuWarmup = new ShellContextMenuWarmupService(_shellContextMenu);
         InitializeComponent();
         DataContext = viewModel;
         _store = store;
@@ -83,6 +86,25 @@ public partial class MainWindow : Window
     public void ApplyTheme()
     {
         ThemeStyleService.ApplyToResources(Resources, _config.Theme);
+    }
+
+    public void StartShellContextMenuWarmup(IEnumerable<FenceItemConfig> desktopItems)
+    {
+        _shellContextMenuWarmup.Start(desktopItems, _config.Fences);
+    }
+
+    public void StartFenceMenuWarmup()
+    {
+        var timer = new DispatcherTimer(DispatcherPriority.ContextIdle)
+        {
+            Interval = TimeSpan.FromMilliseconds(800)
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            WarmUpFenceMenu();
+        };
+        timer.Start();
     }
 
     private void OnVirtualItemMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -157,8 +179,41 @@ public partial class MainWindow : Window
 
     public void ShowFenceMenu(FenceViewModel fence, System.Windows.Point position)
     {
+        var stopwatch = Stopwatch.StartNew();
+        FenceMenuTrace.Write($"ShowFenceMenu begin fence={fence.Id} x={position.X:F1} y={position.Y:F1}");
         FocusDesktopSurface();
-        StartDesktopKeyboardSession();
+        if (FenceInteractionPolicy.ShouldSuspendDesktopKeyboardHooksForFenceMenu())
+        {
+            SuspendDesktopKeyboardHooksForFenceMenu();
+        }
+
+        PrepareFenceMenu(fence, position);
+        FenceMenuOverlay.Visibility = Visibility.Visible;
+        if (FenceInteractionPolicy.ShouldUseGlobalHooksForFenceMenu())
+        {
+            StartFenceMenuDismissHook();
+        }
+
+        FenceMenuOverlay.UpdateLayout();
+        FenceMenuTrace.Write(
+            $"ShowFenceMenu visible elapsedMs={stopwatch.ElapsedMilliseconds} overlay={FenceMenuOverlay.Visibility} " +
+            $"menuLeft={Canvas.GetLeft(FenceMenuPanel):F1} menuTop={Canvas.GetTop(FenceMenuPanel):F1} " +
+            $"menuSize={FenceMenuPanel.ActualWidth:F1}x{FenceMenuPanel.ActualHeight:F1} " +
+            $"overlaySize={FenceMenuOverlay.ActualWidth:F1}x{FenceMenuOverlay.ActualHeight:F1}");
+    }
+
+    private void SuspendDesktopKeyboardHooksForFenceMenu()
+    {
+        _desktopKeyboardSessionActive = false;
+        _keyboardHook?.Dispose();
+        _keyboardHook = null;
+        _keyboardInteractionMouseHook?.Dispose();
+        _keyboardInteractionMouseHook = null;
+        FenceMenuTrace.Write("Desktop keyboard hooks suspended for fence menu");
+    }
+
+    private void PrepareFenceMenu(FenceViewModel fence, System.Windows.Point position)
+    {
         _activeFenceMenuFence = fence;
         RefreshFenceMenuLabels();
 
@@ -172,8 +227,44 @@ public partial class MainWindow : Window
         Canvas.SetLeft(FenceMenuPanel, placement.X);
         Canvas.SetTop(FenceMenuPanel, placement.Y);
         FenceSubMenuPanel.Visibility = Visibility.Collapsed;
-        FenceMenuOverlay.Visibility = Visibility.Visible;
-        StartFenceMenuDismissHook();
+        FenceSubMenuItems.Children.Clear();
+    }
+
+    private void WarmUpFenceMenu()
+    {
+        if (DataContext is not MainViewModel viewModel ||
+            !FenceMenuWarmupPolicy.ShouldWarmUp(viewModel.Fences.Count, _hasWarmedFenceMenu) ||
+            FenceMenuOverlay.Visibility == Visibility.Visible)
+        {
+            FenceMenuTrace.Write(
+                $"WarmUpFenceMenu skipped warmed={_hasWarmedFenceMenu} visible={FenceMenuOverlay.Visibility}");
+            return;
+        }
+
+        var stopwatch = Stopwatch.StartNew();
+        _hasWarmedFenceMenu = true;
+        var previousFence = _activeFenceMenuFence;
+        FenceMenuTrace.Write("WarmUpFenceMenu begin");
+
+        try
+        {
+            PrepareFenceMenu(viewModel.Fences[0], new System.Windows.Point(-FenceMenuWidth, -FenceMenuHeight));
+            FenceMenuOverlay.Visibility = Visibility.Hidden;
+
+            var width = Math.Max(1, GetDesktopWidth());
+            var height = Math.Max(1, GetDesktopHeight());
+            FenceMenuOverlay.Measure(new System.Windows.Size(width, height));
+            FenceMenuOverlay.Arrange(new Rect(0, 0, width, height));
+            FenceMenuOverlay.UpdateLayout();
+        }
+        finally
+        {
+            FenceMenuOverlay.Visibility = Visibility.Collapsed;
+            FenceSubMenuPanel.Visibility = Visibility.Collapsed;
+            FenceSubMenuItems.Children.Clear();
+            _activeFenceMenuFence = previousFence;
+            FenceMenuTrace.Write($"WarmUpFenceMenu end elapsedMs={stopwatch.ElapsedMilliseconds}");
+        }
     }
 
     public void SetKeyboardTargetFence(FenceViewModel fence)
@@ -219,7 +310,7 @@ public partial class MainWindow : Window
         e.Handled = true;
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        if (_shellContextMenu.TryShow(item.Path, this, screenPoint, out var action))
+        if (TryShowNativeItemMenu(item.Path, screenPoint, out var action))
         {
             if (action == ShellContextMenuAction.Rename)
             {
@@ -241,12 +332,18 @@ public partial class MainWindow : Window
             return;
         }
 
-        StartDesktopKeyboardSession();
         var isInsideMenu = IsFenceMenuElement(e.OriginalSource as DependencyObject);
+        if (!DesktopMouseInteraction.ShouldStartKeyboardSession(isInsideMenu))
+        {
+            FenceMenuTrace.Write("Desktop mouse down inside fence menu ignored for keyboard session");
+            return;
+        }
+
+        StartDesktopKeyboardSession();
         FocusDesktopSurface();
         if (FenceMenuOverlay.Visibility == Visibility.Visible && !isInsideMenu)
         {
-            CloseFenceMenu();
+            CloseFenceMenu("desktop left click");
         }
 
         var isInsideIcon = FindAncestor<FenceItemConfig>(e.OriginalSource as DependencyObject) is not null;
@@ -341,6 +438,12 @@ public partial class MainWindow : Window
             viewModel.ClearSelection();
         }
 
+        if (FenceInteractionPolicy.ShouldCloseFenceMenuOnWindowDeactivated() &&
+            FenceMenuOverlay.Visibility == Visibility.Visible)
+        {
+            CloseFenceMenu("window deactivated");
+        }
+
         if (FenceInteractionPolicy.ShouldEndKeyboardSessionOnWindowDeactivated())
         {
             EndDesktopKeyboardSession();
@@ -376,6 +479,13 @@ public partial class MainWindow : Window
         }
     }
 
+    public bool TryShowNativeItemMenu(string path, System.Windows.Point screenPoint, out ShellContextMenuAction action)
+    {
+        action = ShellContextMenuAction.None;
+        return ShellContextMenuReadiness.ShouldUseNativeMenu(_shellContextMenu.IsWarm) &&
+            _shellContextMenu.TryShow(path, this, screenPoint, out action);
+    }
+
     private void OnMainWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         var command = DesktopKeyboardShortcuts.FromKey(e.Key, System.Windows.Input.Keyboard.Modifiers);
@@ -396,13 +506,13 @@ public partial class MainWindow : Window
             viewModel.ClearSelection();
         }
 
-        CloseFenceMenu();
+        CloseFenceMenu("overlay left click");
         e.Handled = true;
     }
 
     private void OnFenceMenuOverlayMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
-        CloseFenceMenu();
+        CloseFenceMenu("overlay right click");
         e.Handled = true;
     }
 
@@ -433,7 +543,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        CloseFenceMenu();
+        CloseFenceMenu("rename command");
         var dialog = new RenameFenceWindow(fence.Title)
         {
             Owner = this
@@ -448,7 +558,7 @@ public partial class MainWindow : Window
 
     private void OnFenceMenuNewFenceClick(object sender, RoutedEventArgs e)
     {
-        CloseFenceMenu();
+        CloseFenceMenu("new fence command");
         if (DataContext is MainViewModel mainViewModel)
         {
             mainViewModel.AddFence();
@@ -515,7 +625,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        CloseFenceMenu();
+        CloseFenceMenu($"menu command {kind}");
         switch (kind)
         {
             case FenceMenuItemKind.IconSmall:
@@ -581,8 +691,13 @@ public partial class MainWindow : Window
         return isChecked ? $"✓ {item.Label}" : $"   {item.Label}";
     }
 
-    private void CloseFenceMenu()
+    private void CloseFenceMenu(string reason = "unknown")
     {
+        if (FenceMenuOverlay.Visibility == Visibility.Visible)
+        {
+            FenceMenuTrace.Write($"CloseFenceMenu reason={reason}");
+        }
+
         _fenceMenuMouseHook?.Dispose();
         _fenceMenuMouseHook = null;
         FenceMenuOverlay.Visibility = Visibility.Collapsed;
@@ -609,7 +724,7 @@ public partial class MainWindow : Window
             FenceMenuOverlay.Visibility == Visibility.Visible,
             IsScreenPointInsideFenceMenu(screenPoint)))
         {
-            CloseFenceMenu();
+            CloseFenceMenu("global mouse down");
         }
     }
 
@@ -714,7 +829,7 @@ public partial class MainWindow : Window
     {
         if (FenceMenuOverlay.Visibility == Visibility.Visible)
         {
-            CloseFenceMenu();
+            CloseFenceMenu("cancel key");
             return;
         }
 
@@ -879,7 +994,7 @@ public partial class MainWindow : Window
 
         if (FenceMenuOverlay.Visibility == Visibility.Visible)
         {
-            CloseFenceMenu();
+            CloseFenceMenu("keyboard session global mouse down");
         }
 
         if (DataContext is MainViewModel viewModel)

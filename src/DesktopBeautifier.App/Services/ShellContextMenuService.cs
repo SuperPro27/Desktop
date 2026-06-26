@@ -1,5 +1,6 @@
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using WpfPoint = System.Windows.Point;
@@ -17,6 +18,7 @@ public sealed class ShellContextMenuService
     private const int SwShownormal = 1;
     private const int WmNull = 0x0000;
     private const uint RenameCommandId = 0x7FFF;
+    private int _isWarm;
 
     public static ShellContextMenuPopupPolicy PopupPolicy { get; } = new(
         RequiresForegroundOwner: true,
@@ -31,6 +33,84 @@ public sealed class ShellContextMenuService
     public bool TryShow(string path, Window owner, WpfPoint screenPoint)
     {
         return TryShow(path, owner, screenPoint, out _);
+    }
+
+    public bool IsWarm => Volatile.Read(ref _isWarm) == 1;
+
+    public void MarkWarm()
+    {
+        Volatile.Write(ref _isWarm, 1);
+    }
+
+    public bool WarmUp(string path)
+    {
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            return false;
+        }
+
+        var pidl = IntPtr.Zero;
+        var hmenu = IntPtr.Zero;
+        IShellFolder? shellFolder = null;
+        IContextMenu? contextMenu = null;
+
+        try
+        {
+            var attributes = 0u;
+            if (SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out attributes) != 0 || pidl == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            var shellFolderId = typeof(IShellFolder).GUID;
+            if (SHBindToParent(pidl, ref shellFolderId, out shellFolder, out var childPidl) != 0)
+            {
+                return false;
+            }
+
+            var contextMenuId = typeof(IContextMenu).GUID;
+            var childPidls = new[] { childPidl };
+            if (shellFolder.GetUIObjectOf(IntPtr.Zero, 1, childPidls, ref contextMenuId, IntPtr.Zero, out contextMenu) != 0)
+            {
+                return false;
+            }
+
+            hmenu = CreatePopupMenu();
+            if (hmenu == IntPtr.Zero)
+            {
+                return false;
+            }
+
+            const uint firstCommand = 1;
+            const uint lastCommand = RenameCommandId - 1;
+            return contextMenu.QueryContextMenu(hmenu, 0, firstCommand, lastCommand, CmfNormal) >= 0;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            if (hmenu != IntPtr.Zero)
+            {
+                DestroyMenu(hmenu);
+            }
+
+            if (contextMenu is not null)
+            {
+                Marshal.ReleaseComObject(contextMenu);
+            }
+
+            if (shellFolder is not null)
+            {
+                Marshal.ReleaseComObject(shellFolder);
+            }
+
+            if (pidl != IntPtr.Zero)
+            {
+                Marshal.FreeCoTaskMem(pidl);
+            }
+        }
     }
 
     public bool TryShow(string path, Window owner, WpfPoint screenPoint, out ShellContextMenuAction action)

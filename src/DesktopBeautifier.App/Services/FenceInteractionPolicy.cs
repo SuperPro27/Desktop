@@ -16,4 +16,19 @@ public static class FenceInteractionPolicy
     {
         return true;
     }
+
+    public static bool ShouldUseGlobalHooksForFenceMenu()
+    {
+        return false;
+    }
+
+    public static bool ShouldCloseFenceMenuOnWindowDeactivated()
+    {
+        return true;
+    }
+
+    public static bool ShouldSuspendDesktopKeyboardHooksForFenceMenu()
+    {
+        return true;
+    }
 }

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using DesktopBeautifier.App;
 using DesktopBeautifier.Models;
 using DesktopBeautifier.Services;
@@ -13,7 +14,6 @@ namespace DesktopBeautifier.Views;
 public partial class FenceControl : System.Windows.Controls.UserControl
 {
     private readonly FileLauncher _launcher = new();
-    private readonly ShellContextMenuService _shellContextMenu = new();
     private System.Windows.Point _itemDragStart;
     private FenceItemConfig? _dragItem;
     private bool _suppressNextClick;
@@ -21,6 +21,10 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     public FenceControl()
     {
         InitializeComponent();
+        AddHandler(
+            MouseRightButtonDownEvent,
+            new MouseButtonEventHandler(OnFenceMouseRightButtonDown),
+            handledEventsToo: true);
     }
 
     private void OnTitleMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -73,9 +77,17 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
     private void OnFenceMouseRightButtonDown(object sender, MouseButtonEventArgs e)
     {
+        var isFenceItemSource = FindAncestor<FenceItemConfig>(e.OriginalSource as DependencyObject) is not null;
+        FenceMenuTrace.Write($"FenceControl right-click received itemSource={isFenceItemSource} handled={e.Handled}");
+        if (!FenceMenuInteractionPolicy.ShouldOpenFenceMenuForRightClick(isFenceItemSource))
+        {
+            return;
+        }
+
         if (DataContext is not FenceViewModel fence ||
             Window.GetWindow(this) is not MainWindow window)
         {
+            FenceMenuTrace.Write("FenceControl right-click ignored missing fence or window");
             return;
         }
 
@@ -222,7 +234,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         SelectItem(item);
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        if (_shellContextMenu.TryShow(item.Path, owner, screenPoint, out var action))
+        if (owner.TryShowNativeItemMenu(item.Path, screenPoint, out var action))
         {
             if (action == ShellContextMenuAction.Rename)
             {
@@ -436,5 +448,40 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         sourceFenceId = e.Data.GetData(FenceDragData.SourceFenceIdFormat) as string ?? string.Empty;
         sourceItemId = e.Data.GetData(FenceDragData.SourceItemIdFormat) as string ?? string.Empty;
         return sourceFenceId.Length > 0 && sourceItemId.Length > 0;
+    }
+
+    private static object? FindAncestor<T>(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source is T matchedElement)
+            {
+                return matchedElement;
+            }
+
+            if (source is FrameworkElement { DataContext: T matchedContext })
+            {
+                return matchedContext;
+            }
+
+            source = GetParent(source);
+        }
+
+        return null;
+    }
+
+    private static DependencyObject? GetParent(DependencyObject source)
+    {
+        if (source is FrameworkElement { Parent: DependencyObject logicalParent })
+        {
+            return logicalParent;
+        }
+
+        if (source is FrameworkContentElement { Parent: DependencyObject contentParent })
+        {
+            return contentParent;
+        }
+
+        return VisualTreeHelper.GetParent(source);
     }
 }

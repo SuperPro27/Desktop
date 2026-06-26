@@ -46,4 +46,12 @@ public sealed class DesktopMouseInteractionTests
                 isInsideMenu,
                 isDragging));
     }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ShouldStartKeyboardSession_SkipsFenceMenuClicks(bool isInsideMenu, bool expected)
+    {
+        Assert.Equal(expected, DesktopMouseInteraction.ShouldStartKeyboardSession(isInsideMenu));
+    }
 }

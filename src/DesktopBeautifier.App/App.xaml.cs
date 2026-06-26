@@ -87,6 +87,8 @@ public partial class App : System.Windows.Application
         SetupTrayIcon(window, viewModel, config);
         WriteStartupTrace("Show MainWindow");
         window.Show();
+        window.StartShellContextMenuWarmup(desktopItems);
+        window.StartFenceMenuWarmup();
         WriteStartupTrace("MainWindow shown");
     }
 
