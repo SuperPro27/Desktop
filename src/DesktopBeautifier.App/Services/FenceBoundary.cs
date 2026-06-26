@@ -2,6 +2,40 @@ namespace DesktopBeautifier.Services;
 
 public readonly record struct FenceBounds(double X, double Y, double Width, double Height);
 
+public enum SnapGuideOrientation
+{
+    Vertical,
+    Horizontal
+}
+
+public enum SnapGuideKind
+{
+    DesktopEdge,
+    FenceEdge
+}
+
+public enum FenceSnapMode
+{
+    Move,
+    Resize
+}
+
+public sealed record SnapGuide(
+    SnapGuideOrientation Orientation,
+    double Position,
+    SnapGuideKind Kind,
+    double Length = 0)
+{
+    public double X1 => Orientation == SnapGuideOrientation.Vertical ? Position : 0;
+    public double Y1 => Orientation == SnapGuideOrientation.Vertical ? 0 : Position;
+    public double X2 => Orientation == SnapGuideOrientation.Vertical ? Position : Length;
+    public double Y2 => Orientation == SnapGuideOrientation.Vertical ? Length : Position;
+}
+
+public sealed record FenceSnapResult(
+    FenceBounds Bounds,
+    IReadOnlyList<SnapGuide> Guides);
+
 public static class FenceBoundary
 {
     public static FenceBounds Clamp(

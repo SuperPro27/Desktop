@@ -31,6 +31,7 @@ public partial class SettingsWindow : Window
         HeaderSlider.Value = Math.Round(theme.HeaderOpacity * 100);
         DefaultShowLabelsBox.IsChecked = theme.DefaultShowLabels;
         LowResourceModeBox.IsChecked = theme.LowResourceMode;
+        DiagnosticsLogBox.IsChecked = _config.EnableDiagnostics;
         SelectIconSize(theme.DefaultIconSize);
         RefreshLabels();
         _isLoading = false;
@@ -65,17 +66,17 @@ public partial class SettingsWindow : Window
 
     private void OnClearPresetClick(object sender, RoutedEventArgs e)
     {
-        ApplyPreset(58, 12, 28, 22, lowResourceMode: false);
+        ApplyPreset(58, 12, 28, 18, lowResourceMode: false);
     }
 
     private void OnSolidPresetClick(object sender, RoutedEventArgs e)
     {
-        ApplyPreset(74, 9, 34, 28, lowResourceMode: false);
+        ApplyPreset(70, 10, 34, 24, lowResourceMode: false);
     }
 
     private void OnLowResourcePresetClick(object sender, RoutedEventArgs e)
     {
-        ApplyPreset(82, 7, 22, 18, lowResourceMode: true);
+        ApplyPreset(82, 7, 22, 14, lowResourceMode: true);
     }
 
     private void OnResetDefaultsClick(object sender, RoutedEventArgs e)
@@ -118,6 +119,8 @@ public partial class SettingsWindow : Window
         theme.LowResourceMode = LowResourceModeBox.IsChecked == true;
         theme.BlurEnabled = false;
         theme.DefaultIconSize = GetSelectedIconSize();
+        _config.EnableDiagnostics = DiagnosticsLogBox.IsChecked == true;
+        FenceMenuTrace.Configure(_config.EnableDiagnostics);
         RefreshLabels();
         _onThemeChanged();
     }

@@ -1,4 +1,5 @@
 using DesktopBeautifier.Models;
+using DesktopBeautifier.Services;
 using DesktopBeautifier.ViewModels;
 
 namespace DesktopBeautifier.Tests;
@@ -466,6 +467,104 @@ public sealed class MainViewModelTests
         Assert.True(changed);
         Assert.Equal(480, vm.Fences[1].X);
         Assert.Equal(120, vm.Fences[1].Y);
+    }
+
+    [Fact]
+    public void SetFenceBounds_WhenSnapAdjustsPosition_SetsSnapHighlight()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "a", X = 120, Y = 120, Width = 360, Height = 240 },
+                new FenceConfig { Id = "b", X = 489, Y = 118, Width = 260, Height = 160 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        vm.SetFenceBounds(vm.Fences[1], 489, 118, 260, 160, 1200, 900);
+
+        Assert.True(vm.Fences[1].VisualState.IsSnapHighlighted);
+    }
+
+    [Fact]
+    public void SetFenceBounds_WhenSnapAdjustsPosition_UpdatesActiveSnapGuides()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "a", X = 120, Y = 120, Width = 360, Height = 240 },
+                new FenceConfig { Id = "b", X = 489, Y = 118, Width = 260, Height = 160 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        vm.SetFenceBounds(vm.Fences[1], 489, 118, 260, 160, 1200, 900);
+
+        Assert.Contains(vm.ActiveSnapGuides, guide =>
+            guide.Orientation == SnapGuideOrientation.Vertical && guide.Position == 480);
+        Assert.Contains(vm.ActiveSnapGuides, guide =>
+            guide.Orientation == SnapGuideOrientation.Horizontal && guide.Position == 120);
+    }
+
+    [Fact]
+    public void SetFenceBounds_WhenPositionDoesNotSnap_ClearsSnapHighlight()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "a", X = 120, Y = 120, Width = 360, Height = 240 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+        vm.Fences[0].VisualState.IsSnapHighlighted = true;
+
+        vm.SetFenceBounds(vm.Fences[0], 300, 260, 360, 240, 1200, 900);
+
+        Assert.False(vm.Fences[0].VisualState.IsSnapHighlighted);
+    }
+
+    [Fact]
+    public void ClearSnapGuides_RemovesActiveSnapGuides()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "a", X = 120, Y = 120, Width = 360, Height = 240 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+        vm.SetFenceBounds(vm.Fences[0], 9, 11, 360, 240, 1200, 900);
+
+        vm.ClearSnapGuides();
+
+        Assert.Empty(vm.ActiveSnapGuides);
+    }
+
+    [Fact]
+    public void SetFenceBounds_ResizeModeUpdatesSnapGuidesForRightAndBottomEdges()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "a", X = 500, Y = 300, Width = 240, Height = 180 },
+                new FenceConfig { Id = "b", X = 120, Y = 100, Width = 360, Height = 190 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        vm.SetFenceBounds(vm.Fences[1], 120, 100, 371, 209, 1200, 900, snapMode: FenceSnapMode.Resize);
+
+        Assert.Equal(380, vm.Fences[1].Width);
+        Assert.Equal(200, vm.Fences[1].Height);
+        Assert.Contains(vm.ActiveSnapGuides, guide =>
+            guide.Orientation == SnapGuideOrientation.Vertical && guide.Position == 500);
+        Assert.Contains(vm.ActiveSnapGuides, guide =>
+            guide.Orientation == SnapGuideOrientation.Horizontal && guide.Position == 300);
     }
 
     [Fact]

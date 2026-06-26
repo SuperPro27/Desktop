@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -171,10 +171,27 @@ public partial class MainWindow : Window
         double x,
         double y,
         double width,
-        double height)
+        double height,
+        FenceSnapMode snapMode = FenceSnapMode.Move)
     {
         return DataContext is MainViewModel viewModel &&
-            viewModel.SetFenceBounds(fence, x, y, width, height, GetDesktopWidth(), GetDesktopHeight());
+            viewModel.SetFenceBounds(
+                fence,
+                x,
+                y,
+                width,
+                height,
+                GetDesktopWidth(),
+                GetDesktopHeight(),
+                snapMode: snapMode);
+    }
+
+    public void ClearSnapGuides()
+    {
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.ClearSnapGuides();
+        }
     }
 
     public void ShowFenceMenu(FenceViewModel fence, System.Windows.Point position)
@@ -184,7 +201,12 @@ public partial class MainWindow : Window
         FocusDesktopSurface();
         if (FenceInteractionPolicy.ShouldSuspendDesktopKeyboardHooksForFenceMenu())
         {
-            SuspendDesktopKeyboardHooksForFenceMenu();
+            SuspendDesktopKeyboardMouseHookForFenceMenu();
+        }
+
+        if (FenceInteractionPolicy.ShouldKeepKeyboardHookForFenceMenu())
+        {
+            _keyboardHook ??= GlobalKeyboardHook.Start(OnGlobalKeyboardDown);
         }
 
         PrepareFenceMenu(fence, position);
@@ -202,14 +224,12 @@ public partial class MainWindow : Window
             $"overlaySize={FenceMenuOverlay.ActualWidth:F1}x{FenceMenuOverlay.ActualHeight:F1}");
     }
 
-    private void SuspendDesktopKeyboardHooksForFenceMenu()
+    private void SuspendDesktopKeyboardMouseHookForFenceMenu()
     {
         _desktopKeyboardSessionActive = false;
-        _keyboardHook?.Dispose();
-        _keyboardHook = null;
         _keyboardInteractionMouseHook?.Dispose();
         _keyboardInteractionMouseHook = null;
-        FenceMenuTrace.Write("Desktop keyboard hooks suspended for fence menu");
+        FenceMenuTrace.Write("Desktop keyboard mouse hook suspended for fence menu");
     }
 
     private void PrepareFenceMenu(FenceViewModel fence, System.Windows.Point position)

@@ -32,10 +32,14 @@ public sealed class ThemeStyleServiceTests
     {
         var style = ThemeStyleService.CreateFenceStyle(new ThemeConfig
         {
+            ItemHoverOpacity = 0.20,
+            SelectedItemOpacity = 0.30,
             LowResourceMode = true
         });
 
-        Assert.Equal(0.08, style.ShadowOpacity);
+        Assert.Equal(0.05, style.ShadowOpacity);
+        Assert.Equal(0.06, style.ItemHoverOpacity);
+        Assert.Equal(0.16, style.SelectedItemOpacity);
     }
 
     [Fact]
@@ -53,5 +57,16 @@ public sealed class ThemeStyleServiceTests
         Assert.Equal(12, radius.TopRight);
         Assert.Equal(0, radius.BottomRight);
         Assert.Equal(0, radius.BottomLeft);
+    }
+
+    [Fact]
+    public void ApplyToResources_CreatesSnapHintBrush()
+    {
+        var resources = new ResourceDictionary();
+
+        ThemeStyleService.ApplyToResources(resources, new ThemeConfig());
+
+        Assert.True(resources.Contains("FenceSnapHintBrush"));
+        Assert.True(resources.Contains("FenceSnapGuideBrush"));
     }
 }

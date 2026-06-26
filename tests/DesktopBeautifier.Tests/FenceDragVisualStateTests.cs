@@ -10,12 +10,14 @@ public sealed class FenceDragVisualStateTests
         var state = new FenceDragVisualState
         {
             IsDropTargetHighlighted = true,
+            IsSnapHighlighted = true,
             InsertionBeforeItemId = "item-b"
         };
 
         state.Clear();
 
         Assert.False(state.IsDropTargetHighlighted);
+        Assert.False(state.IsSnapHighlighted);
         Assert.Null(state.InsertionBeforeItemId);
     }
 
@@ -27,9 +29,11 @@ public sealed class FenceDragVisualStateTests
         state.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
 
         state.IsDropTargetHighlighted = true;
+        state.IsSnapHighlighted = true;
         state.InsertionBeforeItemId = "item-a";
 
         Assert.Contains(nameof(FenceDragVisualState.IsDropTargetHighlighted), changed);
+        Assert.Contains(nameof(FenceDragVisualState.IsSnapHighlighted), changed);
         Assert.Contains(nameof(FenceDragVisualState.InsertionBeforeItemId), changed);
     }
 }

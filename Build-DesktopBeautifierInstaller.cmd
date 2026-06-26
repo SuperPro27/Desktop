@@ -2,13 +2,16 @@
 setlocal
 
 set "NO_PAUSE="
-if /I "%~1"=="--no-pause" set "NO_PAUSE=1"
+if /I "%~1"=="--no-pause" (
+    set "NO_PAUSE=1"
+    shift /1
+)
 
 pushd "%~dp0"
 echo Building Desktop Beautifier x64 installer...
 echo.
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Publish-DesktopBeautifierInstaller.ps1" -OpenOutputFolder
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File ".\scripts\Publish-DesktopBeautifierInstaller.ps1" -OpenOutputFolder %*
 set "EXIT_CODE=%ERRORLEVEL%"
 
 echo.

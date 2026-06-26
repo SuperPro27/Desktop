@@ -8,6 +8,16 @@ public static class DesktopKeyboardCapturePolicy
         bool isMenuOpen,
         DesktopKeyboardCommand command)
     {
-        return command != DesktopKeyboardCommand.None && hasDesktopSession && (hasSelection || isMenuOpen || command == DesktopKeyboardCommand.Paste);
+        if (command == DesktopKeyboardCommand.None)
+        {
+            return false;
+        }
+
+        if (isMenuOpen && command == DesktopKeyboardCommand.Cancel)
+        {
+            return true;
+        }
+
+        return hasDesktopSession && (hasSelection || isMenuOpen || command == DesktopKeyboardCommand.Paste);
     }
 }

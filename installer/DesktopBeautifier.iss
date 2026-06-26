@@ -3,7 +3,9 @@
 
 #define AppName "Desktop Beautifier"
 #define AppExeName "DesktopBeautifier.exe"
+#ifndef AppVersion
 #define AppVersion "1.0.0"
+#endif
 #define PublisherName "DesktopBeautifier"
 
 [Setup]
@@ -15,7 +17,7 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\publish\installer
-OutputBaseFilename=DesktopBeautifierSetup-x64
+OutputBaseFilename=DesktopBeautifierSetup-{#AppVersion}-x64
 SetupIconFile=..\src\DesktopBeautifier.App\Assets\AppIcon.ico
 UninstallDisplayIcon={app}\{#AppExeName}
 Compression=lzma2

@@ -133,6 +133,33 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <ItemsControl ItemsSource="{Binding ActiveSnapGuides}"
+                      IsHitTestVisible="False"
+                      Panel.ZIndex="900">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <Canvas />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemContainerStyle>
+                <Style TargetType="ContentPresenter">
+                    <Setter Property="Canvas.Left" Value="0" />
+                    <Setter Property="Canvas.Top" Value="0" />
+                </Style>
+            </ItemsControl.ItemContainerStyle>
+            <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                    <Line X1="{Binding X1}"
+                          Y1="{Binding Y1}"
+                          X2="{Binding X2}"
+                          Y2="{Binding Y2}"
+                          Stroke="{DynamicResource FenceSnapGuideBrush}"
+                          StrokeThickness="1"
+                          StrokeDashArray="4 4"
+                          SnapsToDevicePixels="True" />
+                </DataTemplate>
+            </ItemsControl.ItemTemplate>
+        </ItemsControl>
         <Canvas x:Name="FenceMenuOverlay"
                 Panel.ZIndex="1000"
                 Width="{Binding ActualWidth, ElementName=DesktopSurface}"
@@ -154,10 +181,10 @@
                             Style="{StaticResource FenceMenuButtonStyle}"
                             MouseEnter="OnFenceMenuSimpleItemMouseEnter"
                             Click="OnFenceMenuRenameClick" />
-                    <Button Content="图标显示  ›"
+                    <Button Content="图标显示  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"
                             MouseEnter="OnFenceMenuIconDisplayMouseEnter" />
-                    <Button Content="排序方式  ›"
+                    <Button Content="排序方式  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"
                             MouseEnter="OnFenceMenuSortModeMouseEnter" />
                     <Border Height="1"

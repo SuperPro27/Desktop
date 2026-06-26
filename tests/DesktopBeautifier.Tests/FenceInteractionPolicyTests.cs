@@ -55,4 +55,10 @@ public sealed class FenceInteractionPolicyTests
     {
         Assert.True(FenceInteractionPolicy.ShouldSuspendDesktopKeyboardHooksForFenceMenu());
     }
+
+    [Fact]
+    public void ShouldKeepKeyboardHookForFenceMenu_ReturnsTrue()
+    {
+        Assert.True(FenceInteractionPolicy.ShouldKeepKeyboardHookForFenceMenu());
+    }
 }

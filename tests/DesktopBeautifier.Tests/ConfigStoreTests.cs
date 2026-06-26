@@ -16,6 +16,7 @@ public sealed class ConfigStoreTests
         Assert.Equal(2, config.Version);
         Assert.True(config.HideNativeDesktopIcons);
         Assert.False(config.StartWithWindows);
+        Assert.False(config.EnableDiagnostics);
         Assert.Single(config.Fences);
         Assert.Equal("默认分区", config.Fences[0].Title);
         Assert.True(File.Exists(Path.Combine(directory, "config.json")));
@@ -93,5 +94,45 @@ public sealed class ConfigStoreTests
         Assert.Equal(0.28, config.Theme.BorderOpacity);
         Assert.Equal(0.22, config.Theme.HeaderOpacity);
         Assert.True(config.Theme.DefaultShowLabels);
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenConfigIsCorrupt_RestoresLastValidBackup()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        config.Fences[0].X = 321;
+        config.Fences[0].Y = 123;
+
+        await store.SaveAsync(config);
+        await File.WriteAllTextAsync(path, "{ broken json");
+
+        var restored = await store.LoadAsync();
+
+        Assert.Equal(321, restored.Fences[0].X);
+        Assert.Equal(123, restored.Fences[0].Y);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhenTempWriteFails_LeavesExistingConfigReadable()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var original = AppConfig.CreateDefault();
+        original.Fences[0].X = 111;
+        var replacement = AppConfig.CreateDefault();
+        replacement.Fences[0].X = 999;
+
+        await store.SaveAsync(original);
+        Directory.CreateDirectory(path + ".tmp");
+
+        await Assert.ThrowsAnyAsync<Exception>(() => store.SaveAsync(replacement));
+        Directory.Delete(path + ".tmp");
+        var restored = await store.LoadAsync();
+
+        Assert.Equal(111, restored.Fences[0].X);
     }
 }

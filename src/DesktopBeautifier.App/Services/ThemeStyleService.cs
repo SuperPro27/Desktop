@@ -23,9 +23,9 @@ public static class ThemeStyleService
             Clamp(theme.CornerRadius, 4, 20),
             Clamp(theme.BorderOpacity, 0, 1),
             Clamp(theme.HeaderOpacity, 0, 1),
-            Clamp(theme.ItemHoverOpacity, 0, 1),
-            Clamp(theme.SelectedItemOpacity, 0, 1),
-            lowResource ? 0.08 : 0.18);
+            lowResource ? Math.Min(0.06, Clamp(theme.ItemHoverOpacity, 0, 1)) : Clamp(theme.ItemHoverOpacity, 0, 1),
+            lowResource ? Math.Min(0.16, Clamp(theme.SelectedItemOpacity, 0, 1)) : Clamp(theme.SelectedItemOpacity, 0, 1),
+            lowResource ? 0.05 : 0.14);
     }
 
     public static void ApplyToResources(ResourceDictionary resources, ThemeConfig theme)
@@ -39,6 +39,8 @@ public static class ThemeStyleService
         resources["FenceItemSelectedBrush"] = CreateBrush(125, 200, 255, style.SelectedItemOpacity);
         resources["FenceDropTargetBrush"] = CreateBrush(28, 34, 38, Math.Min(1, style.Opacity + 0.10));
         resources["FenceInsertionBrush"] = CreateBrush(125, 200, 255, 0.88);
+        resources["FenceSnapHintBrush"] = CreateBrush(170, 215, 255, theme.LowResourceMode ? 0.30 : 0.58);
+        resources["FenceSnapGuideBrush"] = CreateBrush(170, 215, 255, theme.LowResourceMode ? 0.42 : 0.62);
         resources["FenceChromeButtonBrush"] = CreateBrush(255, 255, 255, 0.08);
         resources["FenceChromeButtonHoverBrush"] = CreateBrush(255, 255, 255, 0.16);
         resources["FenceChromeButtonPressedBrush"] = CreateBrush(255, 255, 255, 0.22);

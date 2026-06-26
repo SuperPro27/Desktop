@@ -9,7 +9,7 @@ public sealed class DesktopKeyboardCapturePolicyTests
     [InlineData(true, false, true, DesktopKeyboardCommand.Cancel, true)]
     [InlineData(true, false, false, DesktopKeyboardCommand.Paste, true)]
     [InlineData(false, true, false, DesktopKeyboardCommand.Rename, false)]
-    [InlineData(false, false, true, DesktopKeyboardCommand.Cancel, false)]
+    [InlineData(false, false, true, DesktopKeyboardCommand.Cancel, true)]
     [InlineData(false, false, false, DesktopKeyboardCommand.Paste, false)]
     [InlineData(true, true, false, DesktopKeyboardCommand.None, false)]
     public void ShouldHandleCommand_OnlyHandlesMappedCommandsDuringDesktopInteraction(

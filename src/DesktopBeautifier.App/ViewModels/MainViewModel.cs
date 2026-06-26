@@ -20,6 +20,8 @@ public sealed class MainViewModel
 
     public ObservableCollection<FenceViewModel> Fences { get; }
 
+    public ObservableCollection<SnapGuide> ActiveSnapGuides { get; } = [];
+
     public FenceViewModel AddFence()
     {
         var config = new FenceConfig
@@ -262,30 +264,49 @@ public sealed class MainViewModel
         double height,
         double desktopWidth,
         double desktopHeight,
-        bool enableSnap = true)
+        bool enableSnap = true,
+        FenceSnapMode snapMode = FenceSnapMode.Move)
     {
+        var requestedBounds = new FenceBounds(x, y, width, height);
         var siblingBounds = Fences
             .Where(candidate => !ReferenceEquals(candidate, fence))
             .Select(candidate => new FenceBounds(candidate.X, candidate.Y, candidate.Width, candidate.Height))
             .ToList();
-        var bounds = enableSnap
-            ? FenceSnapService.Adjust(
-                new FenceBounds(x, y, width, height),
+        FenceBounds bounds;
+        if (enableSnap)
+        {
+            var snapResult = FenceSnapService.AdjustWithGuides(
+                requestedBounds,
                 desktopWidth,
                 desktopHeight,
-                siblingBounds)
-            : FenceBoundary.Clamp(x, y, width, height, desktopWidth, desktopHeight);
+                siblingBounds,
+                mode: snapMode);
+            bounds = snapResult.Bounds;
+            ReplaceSnapGuides(snapResult.Guides);
+        }
+        else
+        {
+            bounds = FenceBoundary.Clamp(x, y, width, height, desktopWidth, desktopHeight);
+            ClearSnapGuides();
+        }
+
         var changed =
             Math.Abs(fence.X - bounds.X) >= 0.1 ||
             Math.Abs(fence.Y - bounds.Y) >= 0.1 ||
             Math.Abs(fence.Width - bounds.Width) >= 0.1 ||
             Math.Abs(fence.Height - bounds.Height) >= 0.1;
 
+        fence.VisualState.IsSnapHighlighted = enableSnap && BoundsDiffer(requestedBounds, bounds);
         fence.Width = bounds.Width;
         fence.Height = bounds.Height;
         fence.X = bounds.X;
         fence.Y = bounds.Y;
         return changed;
+    }
+
+    public void ClearSnapGuides()
+    {
+        ActiveSnapGuides.Clear();
     }
 
     private IEnumerable<FenceItemConfig> AllItems()
@@ -304,6 +325,24 @@ public sealed class MainViewModel
     private static bool PathExists(string path)
     {
         return File.Exists(path) || Directory.Exists(path);
+    }
+
+    private static bool BoundsDiffer(FenceBounds left, FenceBounds right)
+    {
+        return
+            Math.Abs(left.X - right.X) >= 0.1 ||
+            Math.Abs(left.Y - right.Y) >= 0.1 ||
+            Math.Abs(left.Width - right.Width) >= 0.1 ||
+            Math.Abs(left.Height - right.Height) >= 0.1;
+    }
+
+    private void ReplaceSnapGuides(IReadOnlyList<SnapGuide> guides)
+    {
+        ActiveSnapGuides.Clear();
+        foreach (var guide in guides)
+        {
+            ActiveSnapGuides.Add(guide);
+        }
     }
 
     private static bool UpdateItem(FenceItemConfig target, FenceItemConfig source)

@@ -116,6 +116,10 @@
                       Content="低占用模式"
                       Checked="OnThemeControlChanged"
                       Unchecked="OnThemeControlChanged" />
+            <CheckBox x:Name="DiagnosticsLogBox"
+                      Content="启用诊断日志"
+                      Checked="OnThemeControlChanged"
+                      Unchecked="OnThemeControlChanged" />
 
             <Border Margin="0,14,0,14"
                     Padding="10"

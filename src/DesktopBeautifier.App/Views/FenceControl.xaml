@@ -62,6 +62,9 @@
                     <DataTrigger Binding="{Binding VisualState.IsDropTargetHighlighted}" Value="True">
                         <Setter Property="Background" Value="{DynamicResource FenceDropTargetBrush}" />
                     </DataTrigger>
+                    <DataTrigger Binding="{Binding VisualState.IsSnapHighlighted}" Value="True">
+                        <Setter Property="BorderBrush" Value="{DynamicResource FenceSnapHintBrush}" />
+                    </DataTrigger>
                 </Style.Triggers>
             </Style>
         </Border.Style>
@@ -86,7 +89,7 @@
                                FontWeight="SemiBold"
                                TextOptions.TextFormattingMode="Display"
                                TextOptions.TextRenderingMode="ClearType" />
-                    <Button Content="×"
+                    <Button Content="&#x00D7;"
                             Style="{StaticResource ChromeButtonStyle}"
                             HorizontalAlignment="Right"
                             Margin="0,4,7,4"

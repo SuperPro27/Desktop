@@ -6,6 +6,7 @@ namespace DesktopBeautifier.Services;
 public sealed class FenceDragVisualState : INotifyPropertyChanged
 {
     private bool _isDropTargetHighlighted;
+    private bool _isSnapHighlighted;
     private string? _insertionBeforeItemId;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -21,6 +22,21 @@ public sealed class FenceDragVisualState : INotifyPropertyChanged
             }
 
             _isDropTargetHighlighted = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public bool IsSnapHighlighted
+    {
+        get => _isSnapHighlighted;
+        set
+        {
+            if (_isSnapHighlighted == value)
+            {
+                return;
+            }
+
+            _isSnapHighlighted = value;
             OnPropertyChanged();
         }
     }
@@ -43,6 +59,7 @@ public sealed class FenceDragVisualState : INotifyPropertyChanged
     public void Clear()
     {
         IsDropTargetHighlighted = false;
+        IsSnapHighlighted = false;
         InsertionBeforeItemId = null;
     }
 

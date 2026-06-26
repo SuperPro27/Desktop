@@ -6,6 +6,7 @@ public sealed class AppConfig
     public ThemeConfig Theme { get; set; } = new();
     public bool HideNativeDesktopIcons { get; set; } = true;
     public bool StartWithWindows { get; set; }
+    public bool EnableDiagnostics { get; set; }
     public List<FenceConfig> Fences { get; set; } = [];
 
     public static AppConfig CreateDefault()

@@ -1,13 +1,13 @@
-using System.Windows;
 using System.IO;
+using System.Windows;
+using System.Windows.Threading;
 using DesktopBeautifier.Models;
 using DesktopBeautifier.Services;
 using DesktopBeautifier.ViewModels;
+using DesktopBeautifier.Views;
+using Microsoft.Win32;
 using Drawing = System.Drawing;
 using Forms = System.Windows.Forms;
-using Microsoft.Win32;
-using System.Windows.Threading;
-using DesktopBeautifier.Views;
 
 namespace DesktopBeautifier.App;
 
@@ -54,6 +54,7 @@ public partial class App : System.Windows.Application
         WriteStartupTrace("Load config");
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
+        FenceMenuTrace.Configure(config.EnableDiagnostics);
         WriteStartupTrace("Config loaded");
         var startupEnabled = _startupLaunch.IsEnabled();
         if (config.StartWithWindows != startupEnabled)
@@ -286,7 +287,7 @@ public partial class App : System.Windows.Application
         }
     }
 
-    private void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
+    private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         RestoreNativeDesktopIcons();
     }

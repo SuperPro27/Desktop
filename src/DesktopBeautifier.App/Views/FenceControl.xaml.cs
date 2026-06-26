@@ -58,6 +58,8 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             MouseMove -= move;
             MouseLeftButtonUp -= up;
             ReleaseMouseCapture();
+            fence.VisualState.IsSnapHighlighted = false;
+            window.ClearSnapGuides();
             window.RequestSave();
         };
 
@@ -344,14 +346,24 @@ public partial class FenceControl : System.Windows.Controls.UserControl
                     fence.X,
                     fence.Y,
                     fence.Width + e.HorizontalChange,
-                    fence.Height + e.VerticalChange);
+                    fence.Height + e.VerticalChange,
+                    FenceSnapMode.Resize);
             }
         }
     }
 
     private void OnResizeDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        if (DataContext is FenceViewModel fence)
+        {
+            fence.VisualState.IsSnapHighlighted = false;
+        }
+
+        if (Window.GetWindow(this) is MainWindow window)
+        {
+            window.ClearSnapGuides();
+            window.RequestSave();
+        }
     }
 
     private void OnDeleteFenceClick(object sender, RoutedEventArgs e)

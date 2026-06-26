@@ -31,4 +31,9 @@ public static class FenceInteractionPolicy
     {
         return true;
     }
+
+    public static bool ShouldKeepKeyboardHookForFenceMenu()
+    {
+        return true;
+    }
 }

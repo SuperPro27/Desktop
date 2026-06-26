@@ -33,6 +33,45 @@ public sealed class FenceSnapServiceTests
     }
 
     [Fact]
+    public void AdjustWithGuides_ReturnsDesktopEdgeGuidesWhenSnapped()
+    {
+        var result = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(9, 11, 360, 240),
+            desktopWidth: 1200,
+            desktopHeight: 900,
+            siblingFences: []);
+
+        Assert.Equal(0, result.Bounds.X);
+        Assert.Equal(0, result.Bounds.Y);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Vertical &&
+            guide.Position == 0 &&
+            guide.Length == 900 &&
+            guide.Kind == SnapGuideKind.DesktopEdge);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Horizontal &&
+            guide.Position == 0 &&
+            guide.Length == 1200 &&
+            guide.Kind == SnapGuideKind.DesktopEdge);
+    }
+
+    [Fact]
+    public void SnapGuide_ExposesLineCoordinatesForRendering()
+    {
+        var vertical = new SnapGuide(SnapGuideOrientation.Vertical, 42, SnapGuideKind.FenceEdge, 900);
+        var horizontal = new SnapGuide(SnapGuideOrientation.Horizontal, 96, SnapGuideKind.FenceEdge, 1200);
+
+        Assert.Equal(42, vertical.X1);
+        Assert.Equal(0, vertical.Y1);
+        Assert.Equal(42, vertical.X2);
+        Assert.Equal(900, vertical.Y2);
+        Assert.Equal(0, horizontal.X1);
+        Assert.Equal(96, horizontal.Y1);
+        Assert.Equal(1200, horizontal.X2);
+        Assert.Equal(96, horizontal.Y2);
+    }
+
+    [Fact]
     public void Adjust_SnapsRightAndBottomNearDesktopEdges()
     {
         var bounds = FenceSnapService.Adjust(
@@ -59,6 +98,81 @@ public sealed class FenceSnapServiceTests
 
         Assert.Equal(480, bounds.X);
         Assert.Equal(200, bounds.Y);
+    }
+
+    [Fact]
+    public void AdjustWithGuides_ReturnsSiblingEdgeGuidesWhenAligned()
+    {
+        var result = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(489, 197, 260, 160),
+            desktopWidth: 1200,
+            desktopHeight: 900,
+            siblingFences:
+            [
+                new FenceBounds(120, 200, 360, 240)
+            ]);
+
+        Assert.Equal(480, result.Bounds.X);
+        Assert.Equal(200, result.Bounds.Y);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Vertical &&
+            guide.Position == 480 &&
+            guide.Kind == SnapGuideKind.FenceEdge);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Horizontal &&
+            guide.Position == 200 &&
+            guide.Kind == SnapGuideKind.FenceEdge);
+    }
+
+    [Fact]
+    public void AdjustWithGuides_ResizeModeSnapsRightAndBottomEdgesToDesktop()
+    {
+        var result = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(100, 100, 1092, 792),
+            desktopWidth: 1200,
+            desktopHeight: 900,
+            siblingFences: [],
+            mode: FenceSnapMode.Resize);
+
+        Assert.Equal(100, result.Bounds.X);
+        Assert.Equal(100, result.Bounds.Y);
+        Assert.Equal(1100, result.Bounds.Width);
+        Assert.Equal(800, result.Bounds.Height);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Vertical &&
+            guide.Position == 1200 &&
+            guide.Kind == SnapGuideKind.DesktopEdge);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Horizontal &&
+            guide.Position == 900 &&
+            guide.Kind == SnapGuideKind.DesktopEdge);
+    }
+
+    [Fact]
+    public void AdjustWithGuides_ResizeModeSnapsRightAndBottomEdgesToSibling()
+    {
+        var result = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(120, 100, 371, 209),
+            desktopWidth: 1200,
+            desktopHeight: 900,
+            siblingFences:
+            [
+                new FenceBounds(500, 300, 240, 180)
+            ],
+            mode: FenceSnapMode.Resize);
+
+        Assert.Equal(120, result.Bounds.X);
+        Assert.Equal(100, result.Bounds.Y);
+        Assert.Equal(380, result.Bounds.Width);
+        Assert.Equal(200, result.Bounds.Height);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Vertical &&
+            guide.Position == 500 &&
+            guide.Kind == SnapGuideKind.FenceEdge);
+        Assert.Contains(result.Guides, guide =>
+            guide.Orientation == SnapGuideOrientation.Horizontal &&
+            guide.Position == 300 &&
+            guide.Kind == SnapGuideKind.FenceEdge);
     }
 
     [Fact]

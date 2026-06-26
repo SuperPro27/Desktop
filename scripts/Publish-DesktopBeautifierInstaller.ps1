@@ -1,5 +1,6 @@
 ﻿param(
     [string]$Configuration = "Release",
+    [string]$Version = "",
     [switch]$SkipTests,
     [switch]$OpenOutputFolder
 )
@@ -13,7 +14,6 @@ $projectPath = Join-Path $repoRoot "src\DesktopBeautifier.App\DesktopBeautifier.
 $publishDir = Join-Path $repoRoot "publish\DesktopBeautifier-win-x64"
 $installerScript = Join-Path $repoRoot "installer\DesktopBeautifier.iss"
 $installerOutputDir = Join-Path $repoRoot "publish\installer"
-$installerOutput = Join-Path $installerOutputDir "DesktopBeautifierSetup-x64.exe"
 
 function Resolve-InnoCompiler {
     $command = Get-Command "iscc.exe" -ErrorAction SilentlyContinue
@@ -36,8 +36,45 @@ function Resolve-InnoCompiler {
     throw "未找到 iscc.exe。请先安装 Inno Setup 6，并确认 ISCC.exe 位于 PATH 或默认安装目录。"
 }
 
+function Resolve-PackageVersion {
+    if (-not [string]::IsNullOrWhiteSpace($Version)) {
+        return $Version.Trim()
+    }
+
+    [xml]$project = Get-Content -LiteralPath $projectPath
+    foreach ($propertyName in @("Version", "VersionPrefix", "FileVersion", "AssemblyVersion")) {
+        $node = $project.SelectSingleNode("//PropertyGroup/$propertyName")
+        if ($null -ne $node -and -not [string]::IsNullOrWhiteSpace($node.InnerText)) {
+            return $node.InnerText.Trim()
+        }
+    }
+
+    return "1.0.0"
+}
+
+function ConvertTo-SafeFileNamePart {
+    param([string]$Value)
+
+    $invalidChars = [System.IO.Path]::GetInvalidFileNameChars()
+    $safeValue = $Value
+    foreach ($invalidChar in $invalidChars) {
+        $safeValue = $safeValue.Replace($invalidChar, "-")
+    }
+
+    return $safeValue.Trim()
+}
+
 Push-Location $repoRoot
 try {
+    $packageVersion = Resolve-PackageVersion
+    $safePackageVersion = ConvertTo-SafeFileNamePart $packageVersion
+    if ([string]::IsNullOrWhiteSpace($safePackageVersion)) {
+        throw "版本号为空，无法生成带版本号的安装包。"
+    }
+
+    $installerOutput = Join-Path $installerOutputDir "DesktopBeautifierSetup-$safePackageVersion-x64.exe"
+    Write-Host "本次出包版本：$packageVersion"
+
     if ($SkipTests) {
         Write-Host "已跳过测试。"
     }
@@ -59,6 +96,7 @@ try {
         -p:EnableCompressionInSingleFile=true `
         -p:DebugType=None `
         -p:DebugSymbols=false `
+        -p:Version=$packageVersion `
         --output $publishDir
 
     if ($LASTEXITCODE -ne 0) {
@@ -73,7 +111,7 @@ try {
     $innoCompiler = Resolve-InnoCompiler
 
     Write-Host "生成 Inno Setup 安装包..."
-    & $innoCompiler $installerScript
+    & $innoCompiler "/DAppVersion=""$packageVersion""" $installerScript
     if ($LASTEXITCODE -ne 0) {
         throw "Inno Setup 打包失败，退出码：$LASTEXITCODE"
     }
