@@ -31,6 +31,12 @@ public sealed class ShellIconService
         }
 
         var iconSourcePath = ResolveIconSourcePath(path);
+        var directIcon = TryExtractFromIconFile(iconSourcePath, desiredPixels);
+        if (directIcon is not null)
+        {
+            return directIcon;
+        }
+
         var imageListIcon = TryExtractFromSystemImageList(iconSourcePath, desiredPixels);
         if (imageListIcon is not null)
         {
@@ -59,6 +65,37 @@ public sealed class ShellIconService
         finally
         {
             DestroyIcon(info.IconHandle);
+        }
+    }
+
+    private static Icon? TryExtractFromIconFile(string path, int desiredPixels)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".ico", StringComparison.OrdinalIgnoreCase) ||
+            !File.Exists(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var icon = new Icon(path, desiredPixels, desiredPixels);
+            return (Icon)icon.Clone();
+        }
+        catch (ArgumentException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+        catch (ExternalException)
+        {
+            return null;
         }
     }
 
@@ -112,6 +149,17 @@ public sealed class ShellIconService
 
     public string ResolveIconSourcePath(string path)
     {
+        if (string.Equals(Path.GetExtension(path), ".url", StringComparison.OrdinalIgnoreCase))
+        {
+            var steamShortcut = SteamUrlShortcut.TryRead(path);
+            if (!string.IsNullOrWhiteSpace(steamShortcut?.IconFile) && File.Exists(steamShortcut.IconFile))
+            {
+                return steamShortcut.IconFile;
+            }
+
+            return path;
+        }
+
         if (!string.Equals(Path.GetExtension(path), ".lnk", StringComparison.OrdinalIgnoreCase))
         {
             return path;

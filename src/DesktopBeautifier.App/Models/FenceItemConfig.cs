@@ -9,6 +9,7 @@ public sealed class FenceItemConfig : INotifyPropertyChanged
     private bool _isSelected;
     private string _path = string.Empty;
     private string _displayName = string.Empty;
+    private string? _coverImagePath;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -43,7 +44,20 @@ public sealed class FenceItemConfig : INotifyPropertyChanged
         }
     }
 
-    public string? CoverImagePath { get; set; }
+    public string? CoverImagePath
+    {
+        get => _coverImagePath;
+        set
+        {
+            if (_coverImagePath == value)
+            {
+                return;
+            }
+
+            _coverImagePath = value;
+            OnPropertyChanged();
+        }
+    }
 
     [JsonIgnore]
     public bool IsSelected

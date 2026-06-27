@@ -13,7 +13,7 @@ public sealed class ConfigStoreTests
 
         var config = await store.LoadAsync();
 
-        Assert.Equal(2, config.Version);
+        Assert.Equal(3, config.Version);
         Assert.True(config.HideNativeDesktopIcons);
         Assert.False(config.StartWithWindows);
         Assert.False(config.EnableDiagnostics);
@@ -94,6 +94,33 @@ public sealed class ConfigStoreTests
         Assert.Equal(0.28, config.Theme.BorderOpacity);
         Assert.Equal(0.22, config.Theme.HeaderOpacity);
         Assert.True(config.Theme.DefaultShowLabels);
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenLongTermFieldsMissing_UsesModuleDefaults()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(path, """
+        {
+          "version": 2,
+          "theme": {},
+          "hideNativeDesktopIcons": true,
+          "startWithWindows": false,
+          "fences": []
+        }
+        """);
+        var store = new ConfigStore(path);
+
+        var config = await store.LoadAsync();
+
+        Assert.NotNull(config.MonitorLayout);
+        Assert.NotNull(config.SystemEffects);
+        Assert.False(config.SystemEffects.Enabled);
+        Assert.Equal("off", config.SystemEffects.TaskbarMode);
+        Assert.NotNull(config.Widgets);
+        Assert.Empty(config.Widgets);
     }
 
     [Fact]

@@ -48,6 +48,31 @@ public sealed class DesktopMouseInteractionTests
     }
 
     [Theory]
+    [InlineData(false, false, false, false, false, true)]
+    [InlineData(false, true, true, false, false, true)]
+    [InlineData(true, true, true, false, false, false)]
+    [InlineData(false, true, false, false, false, false)]
+    [InlineData(false, false, false, true, false, false)]
+    [InlineData(false, false, false, false, true, false)]
+    public void ShouldClearSelectionFromMouseDown_ClearsDesktopAndFenceContentBlankOnly(
+        bool isInsideIcon,
+        bool isInsideFence,
+        bool isFenceContentBlank,
+        bool isInsideMenu,
+        bool isDragging,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            DesktopMouseInteraction.ShouldClearSelectionFromMouseDown(
+                isInsideIcon,
+                isInsideFence,
+                isFenceContentBlank,
+                isInsideMenu,
+                isDragging));
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void ShouldStartKeyboardSession_SkipsFenceMenuClicks(bool isInsideMenu, bool expected)

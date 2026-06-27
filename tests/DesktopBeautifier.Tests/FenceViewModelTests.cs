@@ -196,6 +196,129 @@ public sealed class FenceViewModelTests
         Assert.Equal(64, vm.IconPixels);
     }
 
+    [Theory]
+    [InlineData("grid", 86, 48, 76)]
+    [InlineData("compact", 64, 32, 58)]
+    [InlineData("cover-card", 132, 72, 122)]
+    [InlineData("wide-card", 188, 64, 86)]
+    public void SetViewMode_UpdatesMediumItemMetrics(string viewMode, double itemWidth, int iconPixels, double itemMinHeight)
+    {
+        var config = new FenceConfig();
+        var vm = new FenceViewModel(config);
+
+        vm.SetViewMode(viewMode);
+
+        Assert.Equal(viewMode, config.ViewMode);
+        Assert.Equal(viewMode, vm.ViewMode);
+        Assert.Equal(itemWidth, vm.ItemWidth);
+        Assert.Equal(iconPixels, vm.IconPixels);
+        Assert.Equal(itemMinHeight, vm.ItemMinHeight);
+    }
+
+    [Theory]
+    [InlineData("cover-card", "small", 112, 64, 108)]
+    [InlineData("cover-card", "large", 156, 88, 142)]
+    [InlineData("wide-card", "small", 164, 48, 74)]
+    [InlineData("wide-card", "large", 220, 80, 102)]
+    public void CardViewModes_RespectIconSize(string viewMode, string iconSize, double itemWidth, int iconPixels, double itemMinHeight)
+    {
+        var config = new FenceConfig();
+        var vm = new FenceViewModel(config);
+
+        vm.SetViewMode(viewMode);
+        vm.SetIconSize(iconSize);
+
+        Assert.Equal(itemWidth, vm.ItemWidth);
+        Assert.Equal(iconPixels, vm.IconPixels);
+        Assert.Equal(itemMinHeight, vm.ItemMinHeight);
+    }
+
+    [Fact]
+    public void SetViewMode_IgnoresUnsupportedMode()
+    {
+        var config = new FenceConfig { ViewMode = "grid" };
+        var vm = new FenceViewModel(config);
+
+        vm.SetViewMode("animated");
+
+        Assert.Equal("grid", config.ViewMode);
+        Assert.Equal("grid", vm.ViewMode);
+    }
+
+    [Fact]
+    public void SetItemCover_SupportedExistingImage_UpdatesItemCover()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(path, [1, 2, 3]);
+        var config = new FenceConfig
+        {
+            Items =
+            [
+                new FenceItemConfig { Id = "item", Path = "C:/app.lnk", DisplayName = "App", Kind = "file" }
+            ]
+        };
+        var vm = new FenceViewModel(config);
+
+        try
+        {
+            var changed = vm.SetItemCover("item", path);
+
+            Assert.True(changed);
+            Assert.Equal(path, config.Items[0].CoverImagePath);
+            Assert.Equal(path, vm.Items[0].CoverImagePath);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("C:/missing.png")]
+    [InlineData("C:/cover.txt")]
+    public void SetItemCover_InvalidPath_DoesNotChangeItem(string coverPath)
+    {
+        var item = new FenceItemConfig
+        {
+            Id = "item",
+            Path = "C:/app.lnk",
+            DisplayName = "App",
+            Kind = "file",
+            CoverImagePath = "C:/old.png"
+        };
+        var config = new FenceConfig { Items = [item] };
+        var vm = new FenceViewModel(config);
+
+        var changed = vm.SetItemCover("item", coverPath);
+
+        Assert.False(changed);
+        Assert.Equal("C:/old.png", item.CoverImagePath);
+    }
+
+    [Fact]
+    public void ClearItemCover_RemovesCoverAndNotifiesItem()
+    {
+        var item = new FenceItemConfig
+        {
+            Id = "item",
+            Path = "C:/app.lnk",
+            DisplayName = "App",
+            Kind = "file",
+            CoverImagePath = "C:/old.png"
+        };
+        var config = new FenceConfig { Items = [item] };
+        var vm = new FenceViewModel(config);
+        var notifications = new List<string?>();
+        vm.Items[0].PropertyChanged += (_, e) => notifications.Add(e.PropertyName);
+
+        var changed = vm.ClearItemCover("item");
+
+        Assert.True(changed);
+        Assert.Null(config.Items[0].CoverImagePath);
+        Assert.Contains(nameof(FenceItemConfig.CoverImagePath), notifications);
+    }
+
     [Fact]
     public void ToggleShowLabels_UpdatesBackingConfig()
     {

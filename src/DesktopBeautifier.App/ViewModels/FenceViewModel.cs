@@ -98,21 +98,86 @@ public sealed class FenceViewModel : INotifyPropertyChanged
             OnPropertyChanged();
             OnPropertyChanged(nameof(IconPixels));
             OnPropertyChanged(nameof(ItemWidth));
+            OnPropertyChanged(nameof(ItemMinHeight));
         }
     }
 
-    public int IconPixels => IconSize switch
+    public string ViewMode
     {
-        "small" => 32,
-        "large" => 64,
-        _ => 48
+        get => _config.ViewMode;
+        private set
+        {
+            if (_config.ViewMode == value) return;
+            _config.ViewMode = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IconPixels));
+            OnPropertyChanged(nameof(ItemWidth));
+            OnPropertyChanged(nameof(ItemMinHeight));
+        }
+    }
+
+    public int IconPixels => ViewMode switch
+    {
+        "compact" => 32,
+        "cover-card" => IconSize switch
+        {
+            "small" => 64,
+            "large" => 88,
+            _ => 72
+        },
+        "wide-card" => IconSize switch
+        {
+            "small" => 48,
+            "large" => 80,
+            _ => 64
+        },
+        _ => IconSize switch
+        {
+            "small" => 32,
+            "large" => 64,
+            _ => 48
+        }
     };
 
-    public double ItemWidth => IconSize switch
+    public double ItemWidth => ViewMode switch
     {
-        "small" => 72,
-        "large" => 108,
-        _ => 86
+        "compact" => 64,
+        "cover-card" => IconSize switch
+        {
+            "small" => 112,
+            "large" => 156,
+            _ => 132
+        },
+        "wide-card" => IconSize switch
+        {
+            "small" => 164,
+            "large" => 220,
+            _ => 188
+        },
+        _ => IconSize switch
+        {
+            "small" => 72,
+            "large" => 108,
+            _ => 86
+        }
+    };
+
+    public double ItemMinHeight => ViewMode switch
+    {
+        "compact" => 58,
+        "cover-card" => IconSize switch
+        {
+            "small" => 108,
+            "large" => 142,
+            _ => 122
+        },
+        "wide-card" => IconSize switch
+        {
+            "small" => 74,
+            "large" => 102,
+            _ => 86
+        },
+        _ => 76
     };
 
     public bool ShowLabels
@@ -164,6 +229,45 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         }
 
         IconSize = size;
+    }
+
+    public void SetViewMode(string mode)
+    {
+        if (mode is not ("grid" or "compact" or "cover-card" or "wide-card"))
+        {
+            return;
+        }
+
+        ViewMode = mode;
+    }
+
+    public bool SetItemCover(string itemId, string coverImagePath)
+    {
+        if (!FenceItemCoverService.CanUseCoverPath(coverImagePath))
+        {
+            return false;
+        }
+
+        var item = _config.Items.FirstOrDefault(item => item.Id == itemId);
+        if (item is null || string.Equals(item.CoverImagePath, coverImagePath, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        item.CoverImagePath = coverImagePath;
+        return true;
+    }
+
+    public bool ClearItemCover(string itemId)
+    {
+        var item = _config.Items.FirstOrDefault(item => item.Id == itemId);
+        if (item is null || string.IsNullOrWhiteSpace(item.CoverImagePath))
+        {
+            return false;
+        }
+
+        item.CoverImagePath = null;
+        return true;
     }
 
     public void ToggleShowLabels()

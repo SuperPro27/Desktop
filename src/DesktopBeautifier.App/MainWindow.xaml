@@ -184,6 +184,9 @@
                     <Button Content="图标显示  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"
                             MouseEnter="OnFenceMenuIconDisplayMouseEnter" />
+                    <Button Content="视图模式  &gt;"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            MouseEnter="OnFenceMenuViewModeMouseEnter" />
                     <Button Content="排序方式  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"
                             MouseEnter="OnFenceMenuSortModeMouseEnter" />
@@ -206,6 +209,34 @@
                     MouseLeftButtonDown="OnFenceMenuPanelMouseButtonDown"
                     MouseRightButtonDown="OnFenceMenuPanelMouseButtonDown">
                 <StackPanel x:Name="FenceSubMenuItems" />
+            </Border>
+        </Canvas>
+        <Canvas x:Name="CoverMenuOverlay"
+                Panel.ZIndex="1001"
+                Width="{Binding ActualWidth, ElementName=DesktopSurface}"
+                Height="{Binding ActualHeight, ElementName=DesktopSurface}"
+                Background="Transparent"
+                Visibility="Collapsed"
+                MouseLeftButtonDown="OnCoverMenuOverlayMouseLeftButtonDown"
+                MouseRightButtonDown="OnCoverMenuOverlayMouseRightButtonDown">
+            <Border x:Name="CoverMenuPanel"
+                    Width="132"
+                    Background="{DynamicResource FenceMenuBackgroundBrush}"
+                    BorderBrush="{DynamicResource FenceBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    MouseLeftButtonDown="OnCoverMenuPanelMouseButtonDown"
+                    MouseRightButtonDown="OnCoverMenuPanelMouseButtonDown">
+                <StackPanel>
+                    <Button Content="选择封面"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            PreviewMouseLeftButtonDown="OnChooseCoverPreviewMouseLeftButtonDown"
+                            Click="OnChooseCoverClick" />
+                    <Button Content="清除封面"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            PreviewMouseLeftButtonDown="OnClearCoverPreviewMouseLeftButtonDown"
+                            Click="OnClearCoverClick" />
+                </StackPanel>
             </Border>
         </Canvas>
     </Canvas>

@@ -7,6 +7,8 @@
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
         <converters:InverseBooleanToVisibilityConverter x:Key="InverseBooleanToVisibilityConverter" />
         <converters:PathIconConverter x:Key="PathIconConverter" />
+        <converters:FenceItemImageConverter x:Key="FenceItemImageConverter" />
+        <converters:CoverButtonVisibilityConverter x:Key="CoverButtonVisibilityConverter" />
         <converters:SubtractConverter x:Key="SubtractConverter" />
         <converters:InsertionTargetConverter x:Key="InsertionTargetConverter" />
     </Application.Resources>

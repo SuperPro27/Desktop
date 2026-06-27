@@ -1,4 +1,5 @@
 using DesktopBeautifier.Services;
+using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;
 
@@ -33,6 +34,30 @@ public sealed class ShellIconServiceTests
     }
 
     [Fact]
+    public void TryExtractIcon_WhenIcoPathRequested_ReturnsIcoContent()
+    {
+        var iconPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.ico");
+        CreateSolidColorIcon(iconPath, Color.Red);
+        var service = new ShellIconService();
+
+        try
+        {
+            using var icon = service.TryExtractIcon(iconPath, 128);
+
+            Assert.NotNull(icon);
+            using var bitmap = icon.ToBitmap();
+            var sample = bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
+            Assert.True(sample.R > 200, $"Expected red icon content, got {sample}.");
+            Assert.True(sample.G < 80, $"Expected red icon content, got {sample}.");
+            Assert.True(sample.B < 80, $"Expected red icon content, got {sample}.");
+        }
+        finally
+        {
+            File.Delete(iconPath);
+        }
+    }
+
+    [Fact]
     public void ResolveIconSourcePath_WhenShortcutTargetsFile_ReturnsTargetPath()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -46,6 +71,60 @@ public sealed class ShellIconServiceTests
         var iconSourcePath = service.ResolveIconSourcePath(shortcutPath);
 
         Assert.Equal(targetPath, iconSourcePath, ignoreCase: true);
+    }
+
+    [Fact]
+    public void ResolveIconSourcePath_WhenSteamUrlHasExistingIconFile_ReturnsIconFile()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var iconPath = Path.Combine(directory, "steam-game.ico");
+        var shortcutPath = Path.Combine(directory, "Steam Game.url");
+        File.WriteAllText(iconPath, "icon");
+        File.WriteAllText(shortcutPath, $"""
+        [InternetShortcut]
+        URL=steam://rungameid/431960
+        IconFile={iconPath}
+        IconIndex=0
+        """);
+        var service = new ShellIconService();
+
+        try
+        {
+            var iconSourcePath = service.ResolveIconSourcePath(shortcutPath);
+
+            Assert.Equal(iconPath, iconSourcePath, ignoreCase: true);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ResolveIconSourcePath_WhenSteamUrlIconFileIsMissing_ReturnsOriginalUrl()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var shortcutPath = Path.Combine(directory, "Steam Game.url");
+        File.WriteAllText(shortcutPath, """
+        [InternetShortcut]
+        URL=steam://rungameid/431960
+        IconFile=C:\missing\steam-game.ico
+        IconIndex=0
+        """);
+        var service = new ShellIconService();
+
+        try
+        {
+            var iconSourcePath = service.ResolveIconSourcePath(shortcutPath);
+
+            Assert.Equal(shortcutPath, iconSourcePath, ignoreCase: true);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
     }
 
     private static void CreateShortcut(string shortcutPath, string targetPath)
@@ -78,4 +157,28 @@ public sealed class ShellIconServiceTests
             Marshal.FinalReleaseComObject(shell);
         }
     }
+
+    private static void CreateSolidColorIcon(string iconPath, Color color)
+    {
+        using var bitmap = new Bitmap(32, 32);
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            graphics.Clear(color);
+        }
+
+        var handle = bitmap.GetHicon();
+        try
+        {
+            using var icon = Icon.FromHandle(handle);
+            using var stream = File.Create(iconPath);
+            icon.Save(stream);
+        }
+        finally
+        {
+            DestroyIcon(handle);
+        }
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool DestroyIcon(IntPtr iconHandle);
 }

@@ -90,6 +90,7 @@ public partial class App : System.Windows.Application
         window.Show();
         window.StartShellContextMenuWarmup(desktopItems);
         window.StartFenceMenuWarmup();
+        window.StartSteamArtworkWarmup();
         WriteStartupTrace("MainWindow shown");
     }
 

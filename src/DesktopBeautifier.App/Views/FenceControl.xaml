@@ -100,6 +100,7 @@
             <ScrollViewer Grid.Row="1"
                           Visibility="{Binding Collapsed, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
                           Padding="7,7,5,5"
+                          MouseLeftButtonDown="OnFenceContentMouseLeftButtonDown"
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl ItemsSource="{Binding Items}">
@@ -110,8 +111,9 @@
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Border Width="{Binding DataContext.ItemWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                    MinHeight="76"
+                            <Border x:Name="ItemChrome"
+                                    Width="{Binding DataContext.ItemWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                    MinHeight="{Binding DataContext.ItemMinHeight, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                     Margin="4"
                                     Padding="4"
                                     CornerRadius="{DynamicResource FenceItemCornerRadius}"
@@ -149,27 +151,71 @@
                                         </Style.Triggers>
                                     </Style>
                                 </Border.Style>
-                                <StackPanel>
-                                    <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
-                                           Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                           Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                           HorizontalAlignment="Center"
-                                           Stretch="Uniform"
-                                           SnapsToDevicePixels="True"
-                                           RenderOptions.BitmapScalingMode="HighQuality" />
-                                    <TextBlock Text="{Binding DisplayName}"
-                                               Visibility="{Binding DataContext.ShowLabels, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
-                                               Foreground="#FFFFFFFF"
-                                               FontSize="11"
-                                               TextAlignment="Center"
-                                               TextTrimming="CharacterEllipsis"
-                                               TextWrapping="Wrap"
-                                               MaxHeight="32"
-                                               LineHeight="13"
-                                               Margin="0,5,0,0"
-                                               TextOptions.TextFormattingMode="Display"
-                                               TextOptions.TextRenderingMode="ClearType" />
-                                </StackPanel>
+                                <Grid>
+                                    <StackPanel>
+                                        <StackPanel.Style>
+                                            <Style TargetType="StackPanel">
+                                                <Setter Property="Orientation" Value="Vertical" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding DataContext.ViewMode, RelativeSource={RelativeSource AncestorType=ItemsControl}}" Value="wide-card">
+                                                        <Setter Property="Orientation" Value="Horizontal" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </StackPanel.Style>
+                                        <Image Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                               Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                               HorizontalAlignment="Center"
+                                               Stretch="UniformToFill"
+                                               SnapsToDevicePixels="True"
+                                               RenderOptions.BitmapScalingMode="HighQuality">
+                                            <Image.Source>
+                                                <MultiBinding Converter="{StaticResource FenceItemImageConverter}">
+                                                    <Binding Path="CoverImagePath" />
+                                                    <Binding Path="Path" />
+                                                    <Binding Path="DataContext.ViewMode"
+                                                             RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+                                                </MultiBinding>
+                                            </Image.Source>
+                                        </Image>
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   Visibility="{Binding DataContext.ShowLabels, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
+                                                   Foreground="#FFFFFFFF"
+                                                   FontSize="11"
+                                                   TextAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   TextWrapping="Wrap"
+                                                   MaxHeight="32"
+                                                   LineHeight="13"
+                                                   Margin="6,5,0,0"
+                                                   TextOptions.TextFormattingMode="Display"
+                                                   TextOptions.TextRenderingMode="ClearType" />
+                                    </StackPanel>
+                                    <Button x:Name="CoverButton"
+                                            Content="图"
+                                            Tag="{Binding}"
+                                            Width="24"
+                                            Height="22"
+                                            Padding="0"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Top"
+                                            FontSize="11"
+                                            FontWeight="SemiBold"
+                                            Foreground="#F5FFFFFF"
+                                            Background="{DynamicResource FenceChromeButtonBrush}"
+                                            BorderBrush="#44FFFFFF"
+                                            BorderThickness="1"
+                                            PreviewMouseLeftButtonDown="OnCoverButtonPreviewMouseLeftButtonDown"
+                                            Click="OnCoverButtonClick">
+                                        <Button.Visibility>
+                                            <MultiBinding Converter="{StaticResource CoverButtonVisibilityConverter}">
+                                                <Binding Path="DataContext.ViewMode" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+                                                <Binding ElementName="ItemChrome" Path="IsMouseOver" />
+                                                <Binding Path="IsSelected" />
+                                            </MultiBinding>
+                                        </Button.Visibility>
+                                    </Button>
+                                </Grid>
                             </Border>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>

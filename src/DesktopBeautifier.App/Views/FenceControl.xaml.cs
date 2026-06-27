@@ -115,6 +115,23 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
     }
 
+    private void OnFenceContentMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (Window.GetWindow(this) is not MainWindow window)
+        {
+            return;
+        }
+
+        var source = e.OriginalSource as DependencyObject;
+        var isFenceItemSource = FindAncestor<FenceItemConfig>(source) is not null;
+        var isScrollBarSource =
+            FindAncestor<System.Windows.Controls.Primitives.ScrollBar>(source) is not null ||
+            FindAncestor<Thumb>(source) is not null;
+        window.ClearSelectionFromFenceMouseDown(
+            isFenceItemSource,
+            isFenceContentBlank: !isFenceItemSource && !isScrollBarSource);
+    }
+
     private void OnDrop(object sender, System.Windows.DragEventArgs e)
     {
         if (DataContext is not FenceViewModel fence)
@@ -159,6 +176,13 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
     private void OnItemMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        var isCoverButtonSource =
+            FindAncestor<System.Windows.Controls.Button>(e.OriginalSource as DependencyObject) is System.Windows.Controls.Button { Name: "CoverButton" };
+        if (FenceItemCoverInteraction.ShouldLetCoverButtonHandlePreviewMouseDown(isCoverButtonSource))
+        {
+            return;
+        }
+
         if ((sender as FrameworkElement)?.DataContext is not FenceItemConfig item)
         {
             return;
@@ -177,6 +201,35 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         _dragItem = item;
         _suppressNextClick = false;
         SelectItem(item);
+    }
+
+    private void OnCoverButtonClick(object sender, RoutedEventArgs e)
+    {
+        if (TryShowCoverMenu(sender))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private void OnCoverButtonPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (TryShowCoverMenu(sender))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private bool TryShowCoverMenu(object sender)
+    {
+        if (sender is not FrameworkElement { Tag: FenceItemConfig item } button ||
+            DataContext is not FenceViewModel fence ||
+            Window.GetWindow(this) is not MainWindow window)
+        {
+            return false;
+        }
+
+        window.ShowCoverMenu(fence, item, button.PointToScreen(new System.Windows.Point(0, button.ActualHeight)));
+        return true;
     }
 
     private void OnItemMouseMove(object sender, System.Windows.Input.MouseEventArgs e)

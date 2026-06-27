@@ -8,6 +8,11 @@ public enum FenceMenuItemKind
     IconMedium,
     IconLarge,
     ToggleLabels,
+    ViewMode,
+    ViewGrid,
+    ViewCompact,
+    ViewCoverCard,
+    ViewWideCard,
     SortMode,
     SortManual,
     SortName,
@@ -37,6 +42,15 @@ public sealed record FenceMenuModel(IReadOnlyList<FenceMenuItemModel> Items)
                     new(FenceMenuItemKind.IconMedium, "中图标", []),
                     new(FenceMenuItemKind.IconLarge, "大图标", []),
                     new(FenceMenuItemKind.ToggleLabels, "显示名称", [])
+                ]),
+            new(
+                FenceMenuItemKind.ViewMode,
+                "视图模式",
+                [
+                    new(FenceMenuItemKind.ViewGrid, "网格", []),
+                    new(FenceMenuItemKind.ViewCompact, "紧凑", []),
+                    new(FenceMenuItemKind.ViewCoverCard, "封面卡片", []),
+                    new(FenceMenuItemKind.ViewWideCard, "横向卡片", [])
                 ]),
             new(
                 FenceMenuItemKind.SortMode,

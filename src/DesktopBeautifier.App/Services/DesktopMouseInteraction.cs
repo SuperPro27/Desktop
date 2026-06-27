@@ -24,6 +24,21 @@ public static class DesktopMouseInteraction
             !isDragging;
     }
 
+    public static bool ShouldClearSelectionFromMouseDown(
+        bool isInsideIcon,
+        bool isInsideFence,
+        bool isFenceContentBlank,
+        bool isInsideMenu,
+        bool isDragging)
+    {
+        if (isInsideIcon || isInsideMenu || isDragging)
+        {
+            return false;
+        }
+
+        return !isInsideFence || isFenceContentBlank;
+    }
+
     public static bool ShouldStartKeyboardSession(bool isInsideMenu)
     {
         return !isInsideMenu;
