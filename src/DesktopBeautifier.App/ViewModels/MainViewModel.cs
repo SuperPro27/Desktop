@@ -8,6 +8,7 @@ namespace DesktopBeautifier.ViewModels;
 public sealed class MainViewModel
 {
     private readonly AppConfig _config;
+    private DesktopLayout? _desktopLayout;
 
     public MainViewModel(AppConfig config, IEnumerable<FenceItemConfig>? desktopItems = null)
     {
@@ -34,8 +35,14 @@ public sealed class MainViewModel
             ShowLabels = _config.Theme.DefaultShowLabels
         };
 
+        config.MonitorId = _desktopLayout?.PrimaryMonitorId ?? "primary";
         _config.Fences.Add(config);
         var fence = new FenceViewModel(config);
+        if (_desktopLayout is not null)
+        {
+            fence.SetCanvasBounds(MonitorLayoutService.ToCanvasBounds(config, _desktopLayout));
+        }
+
         Fences.Add(fence);
         return fence;
     }
@@ -256,6 +263,48 @@ public sealed class MainViewModel
         return changed;
     }
 
+    public bool ApplyDesktopLayout(DesktopLayout layout)
+    {
+        _desktopLayout = layout;
+        var changed = IsMonitorLayoutChanged(layout);
+        MonitorLayoutService.CopyToConfig(layout, _config.MonitorLayout);
+
+        foreach (var fence in Fences)
+        {
+            var config = FindFenceConfig(fence);
+            if (config is null)
+            {
+                continue;
+            }
+
+            var original = new
+            {
+                config.MonitorId,
+                config.X,
+                config.Y,
+                config.Width,
+                config.Height,
+                fence.CanvasX,
+                fence.CanvasY
+            };
+            var canvasBounds = MonitorLayoutService.ToCanvasBounds(config, layout);
+            MonitorLayoutService.SaveCanvasBounds(config, canvasBounds, layout);
+            canvasBounds = MonitorLayoutService.ToCanvasBounds(config, layout);
+            fence.SetCanvasBounds(canvasBounds);
+
+            changed |=
+                !string.Equals(original.MonitorId, config.MonitorId, StringComparison.OrdinalIgnoreCase) ||
+                Math.Abs(original.X - config.X) >= 0.1 ||
+                Math.Abs(original.Y - config.Y) >= 0.1 ||
+                Math.Abs(original.Width - config.Width) >= 0.1 ||
+                Math.Abs(original.Height - config.Height) >= 0.1 ||
+                Math.Abs(original.CanvasX - fence.CanvasX) >= 0.1 ||
+                Math.Abs(original.CanvasY - fence.CanvasY) >= 0.1;
+        }
+
+        return changed;
+    }
+
     public bool SetFenceBounds(
         FenceViewModel fence,
         double x,
@@ -270,7 +319,7 @@ public sealed class MainViewModel
         var requestedBounds = new FenceBounds(x, y, width, height);
         var siblingBounds = Fences
             .Where(candidate => !ReferenceEquals(candidate, fence))
-            .Select(candidate => new FenceBounds(candidate.X, candidate.Y, candidate.Width, candidate.Height))
+            .Select(candidate => new FenceBounds(candidate.CanvasX, candidate.CanvasY, candidate.Width, candidate.Height))
             .ToList();
         FenceBounds bounds;
         if (enableSnap)
@@ -291,16 +340,28 @@ public sealed class MainViewModel
         }
 
         var changed =
-            Math.Abs(fence.X - bounds.X) >= 0.1 ||
-            Math.Abs(fence.Y - bounds.Y) >= 0.1 ||
+            Math.Abs(fence.CanvasX - bounds.X) >= 0.1 ||
+            Math.Abs(fence.CanvasY - bounds.Y) >= 0.1 ||
             Math.Abs(fence.Width - bounds.Width) >= 0.1 ||
             Math.Abs(fence.Height - bounds.Height) >= 0.1;
 
         fence.VisualState.IsSnapHighlighted = enableSnap && BoundsDiffer(requestedBounds, bounds);
-        fence.Width = bounds.Width;
-        fence.Height = bounds.Height;
-        fence.X = bounds.X;
-        fence.Y = bounds.Y;
+        if (_desktopLayout is not null && FindFenceConfig(fence) is { } config)
+        {
+            MonitorLayoutService.SaveCanvasBounds(config, bounds, _desktopLayout);
+            var canvasBounds = MonitorLayoutService.ToCanvasBounds(config, _desktopLayout);
+            fence.SetCanvasBounds(canvasBounds);
+            changed |= BoundsDiffer(bounds, canvasBounds);
+        }
+        else
+        {
+            fence.Width = bounds.Width;
+            fence.Height = bounds.Height;
+            fence.X = bounds.X;
+            fence.Y = bounds.Y;
+            fence.SetCanvasBounds(bounds);
+        }
+
         return changed;
     }
 
@@ -334,6 +395,37 @@ public sealed class MainViewModel
             Math.Abs(left.Y - right.Y) >= 0.1 ||
             Math.Abs(left.Width - right.Width) >= 0.1 ||
             Math.Abs(left.Height - right.Height) >= 0.1;
+    }
+
+    private FenceConfig? FindFenceConfig(FenceViewModel fence)
+    {
+        return _config.Fences.FirstOrDefault(item => item.Id == fence.Id);
+    }
+
+    private bool IsMonitorLayoutChanged(DesktopLayout layout)
+    {
+        if (!string.Equals(_config.MonitorLayout.PrimaryMonitorId, layout.PrimaryMonitorId, StringComparison.OrdinalIgnoreCase) ||
+            _config.MonitorLayout.WorkAreas.Count != layout.WorkAreas.Count)
+        {
+            return true;
+        }
+
+        foreach (var area in layout.WorkAreas)
+        {
+            var configured = _config.MonitorLayout.WorkAreas.FirstOrDefault(item =>
+                string.Equals(item.MonitorId, area.MonitorId, StringComparison.OrdinalIgnoreCase));
+            if (configured is null ||
+                Math.Abs(configured.X - area.X) >= 0.1 ||
+                Math.Abs(configured.Y - area.Y) >= 0.1 ||
+                Math.Abs(configured.Width - area.Width) >= 0.1 ||
+                Math.Abs(configured.Height - area.Height) >= 0.1 ||
+                Math.Abs(configured.DpiScale - area.DpiScale) >= 0.01)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private void ReplaceSnapGuides(IReadOnlyList<SnapGuide> guides)

@@ -10,10 +10,14 @@ namespace DesktopBeautifier.ViewModels;
 public sealed class FenceViewModel : INotifyPropertyChanged
 {
     private readonly FenceConfig _config;
+    private double _canvasX;
+    private double _canvasY;
 
     public FenceViewModel(FenceConfig config)
     {
         _config = config;
+        _canvasX = config.X;
+        _canvasY = config.Y;
         NormalizeDisplayNames();
         Items = new ObservableCollection<FenceItemConfig>(_config.Items);
     }
@@ -21,6 +25,8 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Id => _config.Id;
+
+    public string MonitorId => _config.MonitorId;
 
     public string Title
     {
@@ -51,6 +57,28 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         {
             if (Math.Abs(_config.Y - value) < 0.1) return;
             _config.Y = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public double CanvasX
+    {
+        get => _canvasX;
+        private set
+        {
+            if (Math.Abs(_canvasX - value) < 0.1) return;
+            _canvasX = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public double CanvasY
+    {
+        get => _canvasY;
+        private set
+        {
+            if (Math.Abs(_canvasY - value) < 0.1) return;
+            _canvasY = value;
             OnPropertyChanged();
         }
     }
@@ -205,6 +233,14 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     public ObservableCollection<FenceItemConfig> Items { get; }
 
     public FenceDragVisualState VisualState { get; } = new();
+
+    public void SetCanvasBounds(FenceBounds bounds)
+    {
+        Width = bounds.Width;
+        Height = bounds.Height;
+        CanvasX = bounds.X;
+        CanvasY = bounds.Y;
+    }
 
     public void ToggleCollapsed()
     {

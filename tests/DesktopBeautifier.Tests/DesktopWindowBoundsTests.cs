@@ -26,4 +26,21 @@ public sealed class DesktopWindowBoundsTests
         Assert.Equal(1872, bounds.Width);
         Assert.Equal(1056, bounds.Height);
     }
+
+    [Fact]
+    public void FromLayout_UsesVirtualWorkAreaAcrossMultipleMonitors()
+    {
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+
+        var bounds = DesktopWindowBounds.FromLayout(layout);
+
+        Assert.Equal(-1280, bounds.Left);
+        Assert.Equal(0, bounds.Top);
+        Assert.Equal(3200, bounds.Width);
+        Assert.Equal(1032, bounds.Height);
+    }
 }

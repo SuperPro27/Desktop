@@ -86,4 +86,15 @@ public sealed class DesktopWindowLayerTests
         Assert.Equal(1920, placement.Width);
         Assert.Equal(1080, placement.Height);
     }
+
+    [Fact]
+    public void GetChildWindowPlacement_PreservesVirtualDesktopOffset()
+    {
+        var placement = DesktopWindowLayer.GetChildWindowPlacement(-1280, -24, 3200, 1056);
+
+        Assert.Equal(-1280, placement.X);
+        Assert.Equal(-24, placement.Y);
+        Assert.Equal(3200, placement.Width);
+        Assert.Equal(1056, placement.Height);
+    }
 }

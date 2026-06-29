@@ -450,6 +450,118 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void ApplyDesktopLayout_MapsSavedMonitorRelativePositionToCanvas()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            MonitorId = "primary",
+            X = 80,
+            Y = 60,
+            Width = 360,
+            Height = 240
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+
+        vm.ApplyDesktopLayout(layout);
+
+        Assert.Equal(1360, vm.Fences[0].CanvasX);
+        Assert.Equal(60, vm.Fences[0].CanvasY);
+        Assert.Equal(80, fenceConfig.X);
+        Assert.Equal(60, fenceConfig.Y);
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_WhenMonitorMoves_KeepsRelativePositionOnSameMonitor()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            MonitorId = "primary",
+            X = 80,
+            Y = 60,
+            Width = 360,
+            Height = 240
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+        var movedLayout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, -1920, 0, 1920, 1032, 1),
+            new MonitorWorkArea("right", false, 0, 0, 1280, 984, 1)
+        ]);
+
+        vm.ApplyDesktopLayout(movedLayout);
+
+        Assert.Equal(80, vm.Fences[0].CanvasX);
+        Assert.Equal(60, vm.Fences[0].CanvasY);
+        Assert.Equal("primary", fenceConfig.MonitorId);
+        Assert.Equal(80, fenceConfig.X);
+        Assert.Equal(60, fenceConfig.Y);
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_WhenMonitorConfigChanges_ReturnsChanged()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    MonitorId = "primary",
+                    X = 80,
+                    Y = 60,
+                    Width = 360,
+                    Height = 240
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+
+        var changed = vm.ApplyDesktopLayout(layout);
+
+        Assert.True(changed);
+        Assert.Equal("primary", config.MonitorLayout.PrimaryMonitorId);
+        Assert.Single(config.MonitorLayout.WorkAreas);
+        Assert.Equal(1920, config.MonitorLayout.WorkAreas[0].Width);
+    }
+
+    [Fact]
+    public void SetFenceBounds_WhenMovedAcrossMonitors_SavesTargetMonitorRelativePosition()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            MonitorId = "primary",
+            X = 80,
+            Y = 60,
+            Width = 360,
+            Height = 240
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        vm.SetFenceBounds(vm.Fences[0], 100, 90, 360, 240, layout.VirtualBounds.Width, layout.VirtualBounds.Height);
+
+        Assert.Equal("left", fenceConfig.MonitorId);
+        Assert.Equal(100, fenceConfig.X);
+        Assert.Equal(90, fenceConfig.Y);
+        Assert.Equal(100, vm.Fences[0].CanvasX);
+        Assert.Equal(90, vm.Fences[0].CanvasY);
+    }
+
+    [Fact]
     public void SetFenceBounds_SnapsMovingFenceToSiblingEdge()
     {
         var config = new AppConfig

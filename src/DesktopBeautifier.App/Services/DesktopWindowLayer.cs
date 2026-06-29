@@ -130,7 +130,12 @@ public sealed class DesktopWindowLayer
 
     public static DesktopChildPlacement GetChildWindowPlacement(int width, int height)
     {
-        return new DesktopChildPlacement(0, 0, width, height);
+        return GetChildWindowPlacement(0, 0, width, height);
+    }
+
+    public static DesktopChildPlacement GetChildWindowPlacement(int x, int y, int width, int height)
+    {
+        return new DesktopChildPlacement(x, y, width, height);
     }
 
     private bool SetWindowPosition(Window window)
@@ -143,9 +148,11 @@ public sealed class DesktopWindowLayer
 
         var source = PresentationSource.FromVisual(window);
         var transform = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+        var x = (int)Math.Round(window.Left * transform.M11);
+        var y = (int)Math.Round(window.Top * transform.M22);
         var width = (int)Math.Round(window.Width * transform.M11);
         var height = (int)Math.Round(window.Height * transform.M22);
-        var placement = GetChildWindowPlacement(width, height);
+        var placement = GetChildWindowPlacement(x, y, width, height);
 
         if (IsIconic(hwnd))
         {

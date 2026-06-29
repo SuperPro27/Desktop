@@ -8,4 +8,13 @@ public readonly record struct DesktopWindowBounds(double Left, double Top, doubl
     {
         return new DesktopWindowBounds(workArea.Left, workArea.Top, workArea.Width, workArea.Height);
     }
+
+    public static DesktopWindowBounds FromLayout(DesktopLayout layout)
+    {
+        return new DesktopWindowBounds(
+            layout.VirtualBounds.X,
+            layout.VirtualBounds.Y,
+            layout.VirtualBounds.Width,
+            layout.VirtualBounds.Height);
+    }
 }

@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     private readonly DesktopScanner _desktopScanner;
     private readonly DesktopFolderWatcher _desktopFolderWatcher;
     private readonly DesktopWindowLayer _desktopWindowLayer = new();
+    private readonly MonitorLayoutService _monitorLayoutService = new();
     private readonly DispatcherTimer _desktopLayerMaintenanceTimer;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
@@ -65,15 +66,7 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromMilliseconds(250)
         };
         _desktopLayerMaintenanceTimer.Tick += (_, _) => MaintainDesktopLayer();
-        var bounds = DesktopWindowBounds.FromWorkArea(SystemParameters.WorkArea);
-        Left = bounds.Left;
-        Top = bounds.Top;
-        Width = bounds.Width;
-        Height = bounds.Height;
-        if (viewModel.ConstrainFences(Width, Height))
-        {
-            RequestSave();
-        }
+        ApplyCurrentDesktopLayout();
 
         DesktopSurface.AddHandler(
             UIElement.MouseLeftButtonDownEvent,
@@ -81,6 +74,7 @@ public partial class MainWindow : Window
             handledEventsToo: true);
         SourceInitialized += OnSourceInitialized;
         StateChanged += OnWindowStateChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
     public void RequestSave()
@@ -501,6 +495,7 @@ public partial class MainWindow : Window
     {
         SourceInitialized -= OnSourceInitialized;
         StateChanged -= OnWindowStateChanged;
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _desktopLayerMaintenanceTimer.Stop();
         _fenceMenuMouseHook?.Dispose();
         _keyboardInteractionMouseHook?.Dispose();
@@ -508,6 +503,19 @@ public partial class MainWindow : Window
         _desktopFolderWatcher.Dispose();
         _saveDebounced.Dispose();
         base.OnClosed(e);
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            ApplyCurrentDesktopLayout();
+            ClearSnapGuides();
+            if (!_desktopWindowLayer.ReattachIfNeeded(this))
+            {
+                WriteLayerTrace(_desktopWindowLayer.LastStatus);
+            }
+        }, DispatcherPriority.Send);
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -520,6 +528,21 @@ public partial class MainWindow : Window
 
         WriteLayerTrace(_desktopWindowLayer.LastStatus);
         _desktopLayerMaintenanceTimer.Start();
+    }
+
+    private void ApplyCurrentDesktopLayout()
+    {
+        var layout = _monitorLayoutService.GetCurrentLayout();
+        var bounds = DesktopWindowBounds.FromLayout(layout);
+        Left = bounds.Left;
+        Top = bounds.Top;
+        Width = bounds.Width;
+        Height = bounds.Height;
+
+        if (DataContext is MainViewModel viewModel && viewModel.ApplyDesktopLayout(layout))
+        {
+            RequestSave();
+        }
     }
 
     protected override void OnDeactivated(EventArgs e)
