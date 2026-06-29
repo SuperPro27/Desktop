@@ -72,16 +72,22 @@
             PreviewDrop="OnDesktopSurfacePreviewDrop"
             DragOver="OnDesktopSurfaceDragOver"
             Drop="OnDesktopSurfaceDrop">
-        <ItemsControl Canvas.Left="28"
-                      Canvas.Top="28"
-                      Padding="0,0,28,0"
-                      Width="{Binding ActualWidth, ElementName=DesktopSurface, Converter={StaticResource SubtractConverter}, ConverterParameter=56}"
+        <ItemsControl Canvas.Left="0"
+                      Canvas.Top="0"
+                      Width="{Binding ActualWidth, ElementName=DesktopSurface}"
+                      Height="{Binding ActualHeight, ElementName=DesktopSurface}"
                       ItemsSource="{Binding DesktopItems}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
-                    <WrapPanel />
+                    <Canvas />
                 </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemContainerStyle>
+                <Style TargetType="ContentPresenter">
+                    <Setter Property="Canvas.Left" Value="{Binding CanvasX}" />
+                    <Setter Property="Canvas.Top" Value="{Binding CanvasY}" />
+                </Style>
+            </ItemsControl.ItemContainerStyle>
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
                     <Border Width="86"

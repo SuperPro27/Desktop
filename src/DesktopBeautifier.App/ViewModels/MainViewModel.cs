@@ -7,6 +7,12 @@ namespace DesktopBeautifier.ViewModels;
 
 public sealed class MainViewModel
 {
+    private const double DesktopItemDefaultLeft = 28;
+    private const double DesktopItemDefaultTop = 28;
+    private const double DesktopItemWidth = 86;
+    private const double DesktopItemHeight = 78;
+    private const double DesktopItemColumnStep = 94;
+    private const double DesktopItemRowStep = 86;
     private readonly AppConfig _config;
     private DesktopLayout? _desktopLayout;
 
@@ -116,6 +122,7 @@ public sealed class MainViewModel
             Path = path,
             DisplayName = DesktopItemNames.FromPath(path)
         };
+        ApplyDesktopItemLayout(item, DesktopItems.Count);
         DesktopItems.Add(item);
         return item;
     }
@@ -128,24 +135,50 @@ public sealed class MainViewModel
 
     public bool MoveItemToDesktop(string fenceId, string itemId)
     {
+        return MoveItemToDesktop(fenceId, itemId, null);
+    }
+
+    public bool MoveItemToDesktop(string fenceId, string itemId, FenceBounds? canvasBounds)
+    {
         var fence = Fences.FirstOrDefault(item => item.Id == fenceId);
         if (fence?.TryRemoveItem(itemId, out var removedItem) != true || removedItem is null)
         {
             return false;
         }
 
-        if (!DesktopItems.Any(item => string.Equals(item.Path, removedItem.Path, StringComparison.OrdinalIgnoreCase)))
+        var desktopItem = DesktopItems.FirstOrDefault(item =>
+            string.Equals(item.Path, removedItem.Path, StringComparison.OrdinalIgnoreCase));
+        if (desktopItem is null)
         {
-            DesktopItems.Add(new FenceItemConfig
+            desktopItem = new FenceItemConfig
             {
                 Id = Guid.NewGuid().ToString("N"),
                 Kind = removedItem.Kind,
                 Path = removedItem.Path,
                 DisplayName = removedItem.DisplayName,
                 CoverImagePath = removedItem.CoverImagePath
-            });
+            };
+            ApplyDesktopItemLayout(desktopItem, DesktopItems.Count);
+            DesktopItems.Add(desktopItem);
         }
 
+        if (canvasBounds is not null)
+        {
+            SaveDesktopItemCanvasBounds(desktopItem, canvasBounds.Value);
+        }
+
+        return true;
+    }
+
+    public bool MoveDesktopItem(string itemId, FenceBounds canvasBounds)
+    {
+        var item = DesktopItems.FirstOrDefault(candidate => candidate.Id == itemId);
+        if (item is null)
+        {
+            return false;
+        }
+
+        SaveDesktopItemCanvasBounds(item, canvasBounds);
         return true;
     }
 
@@ -237,6 +270,7 @@ public sealed class MainViewModel
                 DisplayName = item.DisplayName,
                 CoverImagePath = item.CoverImagePath
             });
+            ApplyDesktopItemLayout(DesktopItems[^1], DesktopItems.Count - 1);
             changed = true;
             virtualPaths.Add(item.Path);
         }
@@ -258,6 +292,11 @@ public sealed class MainViewModel
                 desktopWidth,
                 desktopHeight,
                 enableSnap: false);
+        }
+
+        for (var index = 0; index < DesktopItems.Count; index++)
+        {
+            ApplyDesktopItemLayout(DesktopItems[index], index);
         }
 
         return changed;
@@ -300,6 +339,19 @@ public sealed class MainViewModel
                 Math.Abs(original.Height - config.Height) >= 0.1 ||
                 Math.Abs(original.CanvasX - fence.CanvasX) >= 0.1 ||
                 Math.Abs(original.CanvasY - fence.CanvasY) >= 0.1;
+        }
+
+        for (var index = 0; index < DesktopItems.Count; index++)
+        {
+            var item = DesktopItems[index];
+            var original = new { item.MonitorId, item.X, item.Y, item.CanvasX, item.CanvasY };
+            ApplyDesktopItemLayout(item, index);
+            changed |=
+                !string.Equals(original.MonitorId, item.MonitorId, StringComparison.OrdinalIgnoreCase) ||
+                Math.Abs(original.X - item.X) >= 0.1 ||
+                Math.Abs(original.Y - item.Y) >= 0.1 ||
+                Math.Abs(original.CanvasX - item.CanvasX) >= 0.1 ||
+                Math.Abs(original.CanvasY - item.CanvasY) >= 0.1;
         }
 
         return changed;
@@ -400,6 +452,97 @@ public sealed class MainViewModel
     private FenceConfig? FindFenceConfig(FenceViewModel fence)
     {
         return _config.Fences.FirstOrDefault(item => item.Id == fence.Id);
+    }
+
+    private void ApplyDesktopItemLayout(FenceItemConfig item, int index)
+    {
+        if (_desktopLayout is null)
+        {
+            item.CanvasX = item.X;
+            item.CanvasY = item.Y;
+            return;
+        }
+
+        var layout = FindDesktopItemLayout(item.Path);
+        if (layout is null)
+        {
+            layout = CreateDefaultDesktopItemLayout(item.Path, index);
+            _config.DesktopItemLayouts.Add(layout);
+        }
+
+        item.MonitorId = layout.MonitorId;
+        item.X = layout.X;
+        item.Y = layout.Y;
+        item.Width = layout.Width;
+        item.Height = layout.Height;
+        var canvasBounds = MonitorLayoutService.ToCanvasBounds(CreateLayoutFence(layout), _desktopLayout);
+        item.CanvasX = canvasBounds.X;
+        item.CanvasY = canvasBounds.Y;
+    }
+
+    private void SaveDesktopItemCanvasBounds(FenceItemConfig item, FenceBounds canvasBounds)
+    {
+        if (_desktopLayout is null)
+        {
+            item.X = canvasBounds.X;
+            item.Y = canvasBounds.Y;
+            item.Width = canvasBounds.Width;
+            item.Height = canvasBounds.Height;
+            item.CanvasX = canvasBounds.X;
+            item.CanvasY = canvasBounds.Y;
+            return;
+        }
+
+        var layout = FindDesktopItemLayout(item.Path);
+        if (layout is null)
+        {
+            layout = new DesktopItemLayoutConfig { Path = item.Path };
+            _config.DesktopItemLayouts.Add(layout);
+        }
+
+        var fence = CreateLayoutFence(layout);
+        MonitorLayoutService.SaveCanvasBounds(fence, canvasBounds, _desktopLayout);
+        layout.MonitorId = fence.MonitorId;
+        layout.X = fence.X;
+        layout.Y = fence.Y;
+        layout.Width = fence.Width;
+        layout.Height = fence.Height;
+        ApplyDesktopItemLayout(item, DesktopItems.IndexOf(item));
+    }
+
+    private DesktopItemLayoutConfig? FindDesktopItemLayout(string path)
+    {
+        return _config.DesktopItemLayouts.FirstOrDefault(layout =>
+            string.Equals(layout.Path, path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private DesktopItemLayoutConfig CreateDefaultDesktopItemLayout(string path, int index)
+    {
+        var monitor = _desktopLayout?.FindPrimaryWorkArea();
+        var columns = monitor is null
+            ? 1
+            : Math.Max(1, (int)((monitor.Width - DesktopItemDefaultLeft * 2) / DesktopItemColumnStep));
+        return new DesktopItemLayoutConfig
+        {
+            Path = path,
+            MonitorId = monitor?.MonitorId ?? "primary",
+            X = DesktopItemDefaultLeft + index % columns * DesktopItemColumnStep,
+            Y = DesktopItemDefaultTop + index / columns * DesktopItemRowStep,
+            Width = DesktopItemWidth,
+            Height = DesktopItemHeight
+        };
+    }
+
+    private static FenceConfig CreateLayoutFence(DesktopItemLayoutConfig layout)
+    {
+        return new FenceConfig
+        {
+            MonitorId = layout.MonitorId,
+            X = layout.X,
+            Y = layout.Y,
+            Width = layout.Width,
+            Height = layout.Height
+        };
     }
 
     private bool IsMonitorLayoutChanged(DesktopLayout layout)

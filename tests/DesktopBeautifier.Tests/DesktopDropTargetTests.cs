@@ -40,7 +40,7 @@ public sealed class DesktopDropTargetTests
     }
 
     [Fact]
-    public void ShouldHandle_ReturnsFalseForVirtualDesktopItemDrag()
+    public void ShouldHandle_ReturnsTrueForVirtualDesktopItemDragOutsideFence()
     {
         var item = new FenceItemConfig
         {
@@ -53,6 +53,6 @@ public sealed class DesktopDropTargetTests
 
         var shouldHandle = DesktopDropTarget.ShouldHandle(isInsideFenceControl: false, data);
 
-        Assert.False(shouldHandle);
+        Assert.True(shouldHandle);
     }
 }

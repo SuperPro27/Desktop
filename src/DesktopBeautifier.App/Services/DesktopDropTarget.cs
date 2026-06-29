@@ -9,9 +9,14 @@ public static class DesktopDropTarget
 {
     public static bool ShouldHandle(bool isInsideFenceControl, System.Windows.IDataObject data)
     {
-        return data.GetDataPresent(FenceDragData.SourceFenceIdFormat) &&
-            data.GetDataPresent(FenceDragData.SourceItemIdFormat) &&
-            !isInsideFenceControl;
+        if (isInsideFenceControl)
+        {
+            return false;
+        }
+
+        return data.GetDataPresent(FenceDragData.VirtualDesktopItemIdFormat) ||
+            (data.GetDataPresent(FenceDragData.SourceFenceIdFormat) &&
+                data.GetDataPresent(FenceDragData.SourceItemIdFormat));
     }
 
     public static bool ShouldHandle(object? originalSource, System.Windows.IDataObject data)

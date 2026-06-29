@@ -406,6 +406,77 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void MoveItemToDesktop_WithCanvasBounds_SavesDesktopItemLayoutOnTargetMonitor()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "source",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Id = "item",
+                            Path = "C:/Users/name/Desktop/Fork.lnk",
+                            DisplayName = "Fork",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        var moved = vm.MoveItemToDesktop("source", "item", new FenceBounds(120, 96, 86, 78));
+
+        Assert.True(moved);
+        var desktopItem = Assert.Single(vm.DesktopItems);
+        Assert.Equal("left", desktopItem.MonitorId);
+        Assert.Equal(120, desktopItem.X);
+        Assert.Equal(96, desktopItem.Y);
+        Assert.Equal(120, desktopItem.CanvasX);
+        Assert.Equal(96, desktopItem.CanvasY);
+    }
+
+    [Fact]
+    public void MoveDesktopItem_WithCanvasBounds_RepositionsExistingVirtualDesktopItem()
+    {
+        var config = new AppConfig();
+        var item = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(config, [item]);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        var moved = vm.MoveDesktopItem("virtual", new FenceBounds(140, 110, 86, 78));
+
+        Assert.True(moved);
+        Assert.Equal("left", item.MonitorId);
+        Assert.Equal(140, item.X);
+        Assert.Equal(110, item.Y);
+        Assert.Equal(140, item.CanvasX);
+        Assert.Equal(110, item.CanvasY);
+    }
+
+    [Fact]
     public void ConstrainFences_SnapsSavedFenceIntoDesktop()
     {
         var fenceConfig = new FenceConfig

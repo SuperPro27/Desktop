@@ -10,6 +10,7 @@ public sealed class AppConfig
     public bool StartWithWindows { get; set; }
     public bool EnableDiagnostics { get; set; }
     public List<FenceConfig> Fences { get; set; } = [];
+    public List<DesktopItemLayoutConfig> DesktopItemLayouts { get; set; } = [];
     public List<WidgetConfig> Widgets { get; set; } = [];
 
     public static AppConfig CreateDefault()

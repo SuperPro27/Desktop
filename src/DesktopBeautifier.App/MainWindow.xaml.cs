@@ -18,6 +18,8 @@ namespace DesktopBeautifier.App;
 
 public partial class MainWindow : Window
 {
+    private const double DesktopIconWidth = 86;
+    private const double DesktopIconHeight = 78;
     private readonly ConfigStore _store;
     private readonly AppConfig _config;
     private readonly DebouncedAction _saveDebounced;
@@ -477,18 +479,38 @@ public partial class MainWindow : Window
     private void HandleDesktopSurfaceDrop(System.Windows.DragEventArgs e)
     {
         if (!DesktopDropTarget.ShouldHandle(e.OriginalSource, e.Data) ||
-            !TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) ||
             DataContext is not MainViewModel viewModel)
         {
             return;
         }
 
-        if (viewModel.MoveItemToDesktop(sourceFenceId, sourceItemId))
+        var dropBounds = GetDesktopIconDropBounds(e);
+        var changed = false;
+        if (TryGetDraggedVirtualDesktopItem(e, out var virtualItemId))
+        {
+            changed = viewModel.MoveDesktopItem(virtualItemId, dropBounds);
+        }
+        else if (TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId))
+        {
+            changed = viewModel.MoveItemToDesktop(sourceFenceId, sourceItemId, dropBounds);
+        }
+
+        if (changed)
         {
             RequestSave();
         }
 
         e.Handled = true;
+    }
+
+    private FenceBounds GetDesktopIconDropBounds(System.Windows.DragEventArgs e)
+    {
+        var position = e.GetPosition(this);
+        return new FenceBounds(
+            position.X - DesktopIconWidth / 2,
+            position.Y - DesktopIconHeight / 2,
+            DesktopIconWidth,
+            DesktopIconHeight);
     }
 
     protected override void OnClosed(EventArgs e)
@@ -1417,6 +1439,12 @@ public partial class MainWindow : Window
         sourceFenceId = e.Data.GetData(FenceDragData.SourceFenceIdFormat) as string ?? string.Empty;
         sourceItemId = e.Data.GetData(FenceDragData.SourceItemIdFormat) as string ?? string.Empty;
         return sourceFenceId.Length > 0 && sourceItemId.Length > 0;
+    }
+
+    private static bool TryGetDraggedVirtualDesktopItem(System.Windows.DragEventArgs e, out string itemId)
+    {
+        itemId = e.Data.GetData(FenceDragData.VirtualDesktopItemIdFormat) as string ?? string.Empty;
+        return itemId.Length > 0;
     }
 
     private const int GaRoot = 2;
