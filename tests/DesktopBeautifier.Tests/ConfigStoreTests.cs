@@ -118,7 +118,9 @@ public sealed class ConfigStoreTests
         Assert.NotNull(config.MonitorLayout);
         Assert.NotNull(config.SystemEffects);
         Assert.False(config.SystemEffects.Enabled);
-        Assert.Equal("off", config.SystemEffects.TaskbarMode);
+        Assert.Equal("acrylic-lite", config.SystemEffects.TaskbarMode);
+        Assert.Equal("auto", config.SystemEffects.TaskbarTintPreset);
+        Assert.True(config.SystemEffects.DefaultAppearance.ShowLine);
         Assert.NotNull(config.Widgets);
         Assert.Empty(config.Widgets);
     }

@@ -547,6 +547,36 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void ConstrainFences_WhenLeftMonitorExists_KeepsPrimaryFenceOnPrimaryCanvas()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            MonitorId = "primary",
+            X = 80,
+            Y = 60,
+            Width = 360,
+            Height = 240
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1),
+            new MonitorWorkArea("right", false, 1920, 0, 1280, 984, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        var changed = vm.ConstrainFences(layout.VirtualBounds.Width, layout.VirtualBounds.Height);
+
+        Assert.False(changed);
+        Assert.Equal("primary", fenceConfig.MonitorId);
+        Assert.Equal(80, fenceConfig.X);
+        Assert.Equal(60, fenceConfig.Y);
+        Assert.Equal(1360, vm.Fences[0].CanvasX);
+        Assert.Equal(60, vm.Fences[0].CanvasY);
+    }
+
+    [Fact]
     public void ApplyDesktopLayout_WhenMonitorMoves_KeepsRelativePositionOnSameMonitor()
     {
         var fenceConfig = new FenceConfig
@@ -605,6 +635,35 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void ApplyDesktopLayout_WhenLegacyFenceBoundsAreInvalid_RepairsToVisiblePrimaryArea()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            MonitorId = "missing",
+            X = double.NaN,
+            Y = double.PositiveInfinity,
+            Width = -10,
+            Height = 0
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+
+        var changed = vm.ApplyDesktopLayout(layout);
+
+        Assert.True(changed);
+        Assert.Equal("primary", fenceConfig.MonitorId);
+        Assert.Equal(80, fenceConfig.X);
+        Assert.Equal(80, fenceConfig.Y);
+        Assert.Equal(360, fenceConfig.Width);
+        Assert.Equal(240, fenceConfig.Height);
+        Assert.Equal(80, vm.Fences[0].CanvasX);
+        Assert.Equal(80, vm.Fences[0].CanvasY);
+    }
+
+    [Fact]
     public void SetFenceBounds_WhenMovedAcrossMonitors_SavesTargetMonitorRelativePosition()
     {
         var fenceConfig = new FenceConfig
@@ -630,6 +689,98 @@ public sealed class MainViewModelTests
         Assert.Equal(90, fenceConfig.Y);
         Assert.Equal(100, vm.Fences[0].CanvasX);
         Assert.Equal(90, vm.Fences[0].CanvasY);
+    }
+
+    [Fact]
+    public void SetFenceBounds_WhenPrimaryHasLeftMonitor_MovesByExactCanvasDelta()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            MonitorId = "primary",
+            X = 80,
+            Y = 60,
+            Width = 360,
+            Height = 240
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        vm.SetFenceBounds(vm.Fences[0], vm.Fences[0].CanvasX + 20, vm.Fences[0].CanvasY + 15, 360, 240, layout.VirtualBounds.Width, layout.VirtualBounds.Height);
+
+        Assert.Equal("primary", fenceConfig.MonitorId);
+        Assert.Equal(100, fenceConfig.X);
+        Assert.Equal(75, fenceConfig.Y);
+        Assert.Equal(1380, vm.Fences[0].CanvasX);
+        Assert.Equal(75, vm.Fences[0].CanvasY);
+    }
+
+    [Fact]
+    public void SetFenceBounds_WhenNearSecondaryFence_StaysSnappedToCurrentMonitorEdge()
+    {
+        var primaryFence = new FenceConfig
+        {
+            Id = "primary-fence",
+            MonitorId = "primary",
+            X = 300,
+            Y = 40,
+            Width = 220,
+            Height = 120
+        };
+        var rightFence = new FenceConfig
+        {
+            Id = "right-fence",
+            MonitorId = "right",
+            X = 5,
+            Y = 40,
+            Width = 100,
+            Height = 120
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [primaryFence, rightFence] });
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 500, 400, 1),
+            new MonitorWorkArea("right", false, 500, 0, 500, 400, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        vm.SetFenceBounds(vm.Fences[0], 275, 40, 220, 120, layout.VirtualBounds.Width, layout.VirtualBounds.Height);
+
+        Assert.Equal("primary", primaryFence.MonitorId);
+        Assert.Equal(280, primaryFence.X);
+        Assert.Equal(280, vm.Fences[0].CanvasX);
+        Assert.Contains(vm.ActiveSnapGuides, guide =>
+            guide.Orientation == SnapGuideOrientation.Vertical && guide.Position == 500);
+    }
+
+    [Fact]
+    public void SetFenceBounds_WhenCenterCrossesMonitor_AllowsTargetMonitorChange()
+    {
+        var fenceConfig = new FenceConfig
+        {
+            MonitorId = "primary",
+            X = 350,
+            Y = 40,
+            Width = 100,
+            Height = 120
+        };
+        var vm = new MainViewModel(new AppConfig { Fences = [fenceConfig] });
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 500, 400, 1),
+            new MonitorWorkArea("right", false, 500, 0, 500, 400, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        vm.SetFenceBounds(vm.Fences[0], 520, 40, 100, 120, layout.VirtualBounds.Width, layout.VirtualBounds.Height);
+
+        Assert.Equal("right", fenceConfig.MonitorId);
+        Assert.Equal(20, fenceConfig.X);
+        Assert.Equal(520, vm.Fences[0].CanvasX);
     }
 
     [Fact]
@@ -873,5 +1024,180 @@ public sealed class MainViewModelTests
 
         Assert.Empty(vm.DesktopItems);
         Assert.Same(vm.Fences[0].Items[0], item);
+    }
+
+    [Fact]
+    public void ResetVirtualDesktopLayout_ClearsFencesAndRestoresScannedDesktopItems()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig
+                {
+                    Id = "old",
+                    Items =
+                    [
+                        new FenceItemConfig
+                        {
+                            Path = "C:/Users/name/Desktop/Fork.lnk",
+                            DisplayName = "Fork",
+                            Kind = "file"
+                        }
+                    ]
+                }
+            ],
+            DesktopItemLayouts =
+            [
+                new DesktopItemLayoutConfig
+                {
+                    Path = "C:/Users/name/Desktop/Old.lnk",
+                    MonitorId = "missing",
+                    X = 99999,
+                    Y = 99999
+                }
+            ]
+        };
+        var vm = new MainViewModel(config);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        vm.ResetVirtualDesktopLayout(
+        [
+            new FenceItemConfig
+            {
+                Id = "scan-fork",
+                Path = "C:/Users/name/Desktop/Fork.lnk",
+                DisplayName = "Fork",
+                Kind = "file"
+            },
+            new FenceItemConfig
+            {
+                Id = "scan-cursor",
+                Path = "C:/Users/name/Desktop/Cursor.lnk",
+                DisplayName = "Cursor",
+                Kind = "file"
+            }
+        ]);
+
+        var fence = Assert.Single(config.Fences);
+        Assert.Equal("default", fence.Id);
+        Assert.Empty(fence.Items);
+        Assert.Single(vm.Fences);
+        Assert.Equal(2, vm.DesktopItems.Count);
+        Assert.Equal(2, config.DesktopItemLayouts.Count);
+        Assert.All(vm.DesktopItems, item => Assert.Equal("primary", item.MonitorId));
+        Assert.Contains(vm.DesktopItems, item => item.Path == "C:/Users/name/Desktop/Fork.lnk");
+        Assert.Contains(vm.DesktopItems, item => item.Path == "C:/Users/name/Desktop/Cursor.lnk");
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_DefaultDesktopItems_FillsPrimaryMonitorTopToBottomBeforeNextColumn()
+    {
+        var config = new AppConfig();
+        var items = Enumerable.Range(0, 4)
+            .Select(index => new FenceItemConfig
+            {
+                Id = $"item-{index}",
+                Kind = "file",
+                Path = $"C:/Users/name/Desktop/App-{index}.lnk",
+                DisplayName = $"App {index}"
+            })
+            .ToList();
+        var vm = new MainViewModel(config, items);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 1200, 420, 1),
+            new MonitorWorkArea("right", false, 1200, 0, 800, 420, 1)
+        ]);
+
+        vm.ApplyDesktopLayout(layout);
+
+        Assert.All(vm.DesktopItems, item => Assert.Equal("primary", item.MonitorId));
+        Assert.Equal(28, vm.DesktopItems[0].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[0].CanvasY);
+        Assert.Equal(28, vm.DesktopItems[1].CanvasX);
+        Assert.Equal(140, vm.DesktopItems[1].CanvasY);
+        Assert.Equal(28, vm.DesktopItems[2].CanvasX);
+        Assert.Equal(252, vm.DesktopItems[2].CanvasY);
+        Assert.Equal(122, vm.DesktopItems[3].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[3].CanvasY);
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_DefaultDesktopItems_UsesSecondaryMonitorOnlyAfterPrimaryIsFull()
+    {
+        var config = new AppConfig();
+        var items = Enumerable.Range(0, 3)
+            .Select(index => new FenceItemConfig
+            {
+                Id = $"item-{index}",
+                Kind = "file",
+                Path = $"C:/Users/name/Desktop/App-{index}.lnk",
+                DisplayName = $"App {index}"
+            })
+            .ToList();
+        var vm = new MainViewModel(config, items);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 220, 300, 1),
+            new MonitorWorkArea("right", false, 220, 0, 220, 300, 1)
+        ]);
+
+        vm.ApplyDesktopLayout(layout);
+
+        Assert.Equal("primary", vm.DesktopItems[0].MonitorId);
+        Assert.Equal("primary", vm.DesktopItems[1].MonitorId);
+        Assert.Equal("right", vm.DesktopItems[2].MonitorId);
+        Assert.Equal(28, vm.DesktopItems[0].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[0].CanvasY);
+        Assert.Equal(28, vm.DesktopItems[1].CanvasX);
+        Assert.Equal(140, vm.DesktopItems[1].CanvasY);
+        Assert.Equal(248, vm.DesktopItems[2].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[2].CanvasY);
+        Assert.True(vm.DesktopItems[1].CanvasY + vm.DesktopItems[1].Height <= 276);
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_DefaultDesktopItems_PrioritizesPrimaryThenLeftToRight()
+    {
+        var config = new AppConfig();
+        var items = Enumerable.Range(0, 5)
+            .Select(index => new FenceItemConfig
+            {
+                Id = $"item-{index}",
+                Kind = "file",
+                Path = $"C:/Users/name/Desktop/App-{index}.lnk",
+                DisplayName = $"App {index}"
+            })
+            .ToList();
+        var vm = new MainViewModel(config, items);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -220, 0, 220, 300, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 220, 300, 1),
+            new MonitorWorkArea("right", false, 220, 0, 220, 300, 1)
+        ]);
+
+        vm.ApplyDesktopLayout(layout);
+
+        Assert.Equal("primary", vm.DesktopItems[0].MonitorId);
+        Assert.Equal("primary", vm.DesktopItems[1].MonitorId);
+        Assert.Equal("left", vm.DesktopItems[2].MonitorId);
+        Assert.Equal("left", vm.DesktopItems[3].MonitorId);
+        Assert.Equal("right", vm.DesktopItems[4].MonitorId);
+        Assert.Equal(248, vm.DesktopItems[0].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[0].CanvasY);
+        Assert.Equal(248, vm.DesktopItems[1].CanvasX);
+        Assert.Equal(140, vm.DesktopItems[1].CanvasY);
+        Assert.Equal(28, vm.DesktopItems[2].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[2].CanvasY);
+        Assert.Equal(28, vm.DesktopItems[3].CanvasX);
+        Assert.Equal(140, vm.DesktopItems[3].CanvasY);
+        Assert.Equal(468, vm.DesktopItems[4].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[4].CanvasY);
     }
 }

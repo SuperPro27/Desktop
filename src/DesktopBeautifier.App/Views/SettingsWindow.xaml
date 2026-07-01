@@ -34,94 +34,208 @@
             BorderBrush="#22FFFFFF"
             BorderThickness="1">
         <StackPanel>
-            <TextBlock Text="视觉设置"
+            <TextBlock x:Name="SettingsTitle"
+                       Text="视觉设置"
                        FontSize="18"
                        FontWeight="Bold"
                        Margin="0,0,0,4" />
-            <TextBlock Text="这些参数会实时作用到桌面分区。"
+            <TextBlock x:Name="SettingsSubtitle"
+                       Text="这些参数会实时作用到桌面分区。"
                        Foreground="#A8FFFFFF"
                        FontSize="12"
                        Margin="0,0,0,14" />
 
-            <UniformGrid Columns="3"
-                         Margin="0,0,0,14">
-                <Button Content="清透"
-                        Margin="0,0,6,0"
-                        Click="OnClearPresetClick" />
-                <Button Content="稳重"
-                        Margin="3,0"
-                        Click="OnSolidPresetClick" />
-                <Button Content="低占用"
-                        Margin="6,0,0,0"
-                        Click="OnLowResourcePresetClick" />
-            </UniformGrid>
+            <StackPanel x:Name="VisualSection">
+                <UniformGrid Columns="3"
+                             Margin="0,0,0,14">
+                    <Button Content="清透"
+                            Margin="0,0,6,0"
+                            Click="OnClearPresetClick" />
+                    <Button Content="稳重"
+                            Margin="3,0"
+                            Click="OnSolidPresetClick" />
+                    <Button Content="低占用"
+                            Margin="6,0,0,0"
+                            Click="OnLowResourcePresetClick" />
+                </UniformGrid>
 
-            <TextBlock x:Name="OpacityLabel" />
-            <Slider x:Name="OpacitySlider"
-                    Minimum="34"
-                    Maximum="86"
-                    TickFrequency="1"
-                    PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
-                    ValueChanged="OnThemeControlChanged" />
+                <TextBlock x:Name="OpacityLabel" />
+                <Slider x:Name="OpacitySlider"
+                        Minimum="34"
+                        Maximum="86"
+                        TickFrequency="1"
+                        PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
+                        ValueChanged="OnThemeControlChanged" />
 
-            <TextBlock x:Name="RadiusLabel"
-                       Margin="0,12,0,0" />
-            <Slider x:Name="RadiusSlider"
-                    Minimum="4"
-                    Maximum="20"
-                    TickFrequency="1"
-                    PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
-                    ValueChanged="OnThemeControlChanged" />
+                <TextBlock x:Name="RadiusLabel"
+                           Margin="0,12,0,0" />
+                <Slider x:Name="RadiusSlider"
+                        Minimum="4"
+                        Maximum="20"
+                        TickFrequency="1"
+                        PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
+                        ValueChanged="OnThemeControlChanged" />
 
-            <TextBlock x:Name="BorderLabel"
-                       Margin="0,12,0,0" />
-            <Slider x:Name="BorderSlider"
-                    Minimum="10"
-                    Maximum="56"
-                    TickFrequency="1"
-                    PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
-                    ValueChanged="OnThemeControlChanged" />
+                <TextBlock x:Name="BorderLabel"
+                           Margin="0,12,0,0" />
+                <Slider x:Name="BorderSlider"
+                        Minimum="10"
+                        Maximum="56"
+                        TickFrequency="1"
+                        PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
+                        ValueChanged="OnThemeControlChanged" />
 
-            <TextBlock x:Name="HeaderLabel"
-                       Margin="0,12,0,0" />
-            <Slider x:Name="HeaderSlider"
-                    Minimum="8"
-                    Maximum="42"
-                    TickFrequency="1"
-                    PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
-                    ValueChanged="OnThemeControlChanged" />
+                <TextBlock x:Name="HeaderLabel"
+                           Margin="0,12,0,0" />
+                <Slider x:Name="HeaderSlider"
+                        Minimum="8"
+                        Maximum="42"
+                        TickFrequency="1"
+                        PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
+                        ValueChanged="OnThemeControlChanged" />
 
-            <Grid Margin="0,16,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="140" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="新分区默认图标"
-                           VerticalAlignment="Center" />
-                <ComboBox x:Name="DefaultIconSizeBox"
-                          Grid.Column="1"
-                          Height="30"
-                          SelectionChanged="OnThemeControlChanged">
-                    <ComboBoxItem Content="小图标" Tag="small" />
-                    <ComboBoxItem Content="中图标" Tag="medium" />
-                    <ComboBoxItem Content="大图标" Tag="large" />
-                </ComboBox>
-            </Grid>
+                <Grid Margin="0,16,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="140" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="新分区默认图标"
+                               VerticalAlignment="Center" />
+                    <ComboBox x:Name="DefaultIconSizeBox"
+                              Grid.Column="1"
+                              Height="30"
+                              SelectionChanged="OnThemeControlChanged">
+                        <ComboBoxItem Content="小图标" Tag="small" />
+                        <ComboBoxItem Content="中图标" Tag="medium" />
+                        <ComboBoxItem Content="大图标" Tag="large" />
+                    </ComboBox>
+                </Grid>
 
-            <CheckBox x:Name="DefaultShowLabelsBox"
-                      Content="新分区默认显示名称"
-                      Checked="OnThemeControlChanged"
-                      Unchecked="OnThemeControlChanged" />
-            <CheckBox x:Name="LowResourceModeBox"
-                      Content="低占用模式"
-                      Checked="OnThemeControlChanged"
-                      Unchecked="OnThemeControlChanged" />
-            <CheckBox x:Name="DiagnosticsLogBox"
-                      Content="启用诊断日志"
-                      Checked="OnThemeControlChanged"
-                      Unchecked="OnThemeControlChanged" />
+                <CheckBox x:Name="DefaultShowLabelsBox"
+                          Content="新分区默认显示名称"
+                          Checked="OnThemeControlChanged"
+                          Unchecked="OnThemeControlChanged" />
+                <CheckBox x:Name="LowResourceModeBox"
+                          Content="低占用模式"
+                          Checked="OnThemeControlChanged"
+                          Unchecked="OnThemeControlChanged" />
+                <CheckBox x:Name="DiagnosticsLogBox"
+                          Content="启用诊断日志"
+                          Checked="OnThemeControlChanged"
+                          Unchecked="OnThemeControlChanged" />
+            </StackPanel>
 
-            <Border Margin="0,14,0,14"
+            <Border x:Name="TaskbarSection"
+                    Margin="0,0,0,0"
+                    Padding="12"
+                    Background="#10FFFFFF"
+                    BorderBrush="#18FFFFFF"
+                    BorderThickness="1"
+                    CornerRadius="6">
+                <StackPanel>
+                    <TextBlock Text="系统效果 / 任务栏"
+                               FontWeight="SemiBold"
+                               Margin="0,0,0,8" />
+                    <CheckBox x:Name="SystemEffectsEnabledBox"
+                              Content="启用任务栏效果"
+                              Checked="OnSystemEffectsControlChanged"
+                              Unchecked="OnSystemEffectsControlChanged" />
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="150" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="默认模式"
+                                   VerticalAlignment="Center" />
+                        <ComboBox x:Name="TaskbarModeBox"
+                                  Grid.Column="1"
+                                  Height="30"
+                                  SelectionChanged="OnSystemEffectsControlChanged">
+                            <ComboBoxItem Content="系统默认" Tag="off" />
+                            <ComboBoxItem Content="透明" Tag="transparent" />
+                            <ComboBoxItem Content="不透明" Tag="opaque" />
+                            <ComboBoxItem Content="亚克力轻量" Tag="acrylic-lite" />
+                        </ComboBox>
+                    </Grid>
+                    <TextBlock x:Name="TaskbarOpacityLabel"
+                               Margin="0,10,0,0" />
+                    <Slider x:Name="TaskbarOpacitySlider"
+                            Minimum="0"
+                            Maximum="100"
+                            TickFrequency="1"
+                            PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
+                            ValueChanged="OnSystemEffectsControlChanged" />
+                    <TextBlock x:Name="TaskbarContrastLabel"
+                               Margin="0,10,0,0" />
+                    <Slider x:Name="TaskbarContrastSlider"
+                            Minimum="0"
+                            Maximum="100"
+                            TickFrequency="1"
+                            PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
+                            ValueChanged="OnTaskbarMaterialSliderChanged" />
+                    <TextBlock x:Name="TaskbarStrokeLabel"
+                               Margin="0,10,0,0" />
+                    <Slider x:Name="TaskbarStrokeSlider"
+                            Minimum="0"
+                            Maximum="100"
+                            TickFrequency="1"
+                            PreviewMouseLeftButtonDown="OnSliderPreviewMouseLeftButtonDown"
+                            ValueChanged="OnTaskbarMaterialSliderChanged" />
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="150" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="可读性预设"
+                                   VerticalAlignment="Center" />
+                        <ComboBox x:Name="TaskbarTintPresetBox"
+                                  Grid.Column="1"
+                                  Height="30"
+                                  SelectionChanged="OnTaskbarTintPresetChanged">
+                            <ComboBoxItem Content="自动" Tag="auto" />
+                            <ComboBoxItem Content="清透" Tag="clear" />
+                            <ComboBoxItem Content="柔和" Tag="soft" />
+                            <ComboBoxItem Content="清晰" Tag="readable" />
+                            <ComboBoxItem Content="高对比" Tag="contrast" />
+                            <ComboBoxItem Content="自定义" Tag="custom" />
+                        </ComboBox>
+                    </Grid>
+                    <CheckBox x:Name="TaskbarLineBox"
+                              Content="显示任务栏分隔线"
+                              Checked="OnSystemEffectsControlChanged"
+                              Unchecked="OnSystemEffectsControlChanged" />
+                    <UniformGrid Columns="2"
+                                 Margin="0,8,0,0">
+                        <CheckBox x:Name="VisibleWindowRuleBox"
+                                  Content="可见窗口"
+                                  Checked="OnSystemEffectsControlChanged"
+                                  Unchecked="OnSystemEffectsControlChanged" />
+                        <CheckBox x:Name="MaximizedWindowRuleBox"
+                                  Content="最大化窗口"
+                                  Checked="OnSystemEffectsControlChanged"
+                                  Unchecked="OnSystemEffectsControlChanged" />
+                        <CheckBox x:Name="StartOpenedRuleBox"
+                                  Content="开始菜单"
+                                  Checked="OnSystemEffectsControlChanged"
+                                  Unchecked="OnSystemEffectsControlChanged" />
+                        <CheckBox x:Name="SearchOpenedRuleBox"
+                                  Content="搜索"
+                                  Checked="OnSystemEffectsControlChanged"
+                                  Unchecked="OnSystemEffectsControlChanged" />
+                        <CheckBox x:Name="TaskViewOpenedRuleBox"
+                                  Content="任务视图"
+                                  Checked="OnSystemEffectsControlChanged"
+                                  Unchecked="OnSystemEffectsControlChanged" />
+                        <CheckBox x:Name="BatterySaverRuleBox"
+                                  Content="省电模式"
+                                  Checked="OnSystemEffectsControlChanged"
+                                  Unchecked="OnSystemEffectsControlChanged" />
+                    </UniformGrid>
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="SettingsHint"
+                    Margin="0,14,0,14"
                     Padding="10"
                     Background="#10FFFFFF"
                     CornerRadius="6">

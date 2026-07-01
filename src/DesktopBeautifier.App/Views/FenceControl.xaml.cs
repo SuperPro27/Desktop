@@ -35,8 +35,8 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
 
         var start = e.GetPosition(window);
-        var originalX = fence.X;
-        var originalY = fence.Y;
+        var originalX = fence.CanvasX;
+        var originalY = fence.CanvasY;
         CaptureMouse();
 
         System.Windows.Input.MouseEventHandler? move = null;
@@ -396,8 +396,8 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             {
                 window.SetFenceBounds(
                     fence,
-                    fence.X,
-                    fence.Y,
+                    fence.CanvasX,
+                    fence.CanvasY,
                     fence.Width + e.HorizontalChange,
                     fence.Height + e.VerticalChange,
                     FenceSnapMode.Resize);

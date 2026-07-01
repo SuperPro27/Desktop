@@ -91,7 +91,7 @@
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
                     <Border Width="86"
-                            MinHeight="78"
+                            Height="100"
                             Margin="4"
                             Padding="4"
                             Style="{StaticResource DesktopIconContainerStyle}"

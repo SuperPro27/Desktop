@@ -37,6 +37,11 @@ public sealed record DesktopLayout(
 
 public sealed class MonitorLayoutService
 {
+    private const double DefaultFenceX = 80;
+    private const double DefaultFenceY = 80;
+    private const double DefaultFenceWidth = 360;
+    private const double DefaultFenceHeight = 240;
+
     public DesktopLayout GetCurrentLayout()
     {
         return CreateLayout(Forms.Screen.AllScreens.Select((screen, index) =>
@@ -78,6 +83,28 @@ public sealed class MonitorLayoutService
             new FenceBounds(left, top, right - left, bottom - top));
     }
 
+    public static DesktopLayout ScaleLayout(DesktopLayout layout, double scaleX, double scaleY)
+    {
+        if (!IsValidPositive(scaleX))
+        {
+            scaleX = 1;
+        }
+
+        if (!IsValidPositive(scaleY))
+        {
+            scaleY = 1;
+        }
+
+        return CreateLayout(layout.WorkAreas.Select(area => new MonitorWorkArea(
+            area.MonitorId,
+            area.IsPrimary,
+            area.X * scaleX,
+            area.Y * scaleY,
+            area.Width * scaleX,
+            area.Height * scaleY,
+            area.DpiScale)));
+    }
+
     public static MonitorWorkArea? FindWorkArea(string monitorId, DesktopLayout layout)
     {
         return layout.FindWorkArea(monitorId);
@@ -91,11 +118,12 @@ public sealed class MonitorLayoutService
     public static FenceBounds ToCanvasBounds(FenceConfig fence, DesktopLayout layout)
     {
         var monitor = layout.FindWorkArea(fence.MonitorId) ?? layout.FindPrimaryWorkArea();
+        var repaired = RepairFenceBounds(fence, monitor);
         var clamped = FenceBoundary.Clamp(
-            fence.X,
-            fence.Y,
-            fence.Width,
-            fence.Height,
+            repaired.X,
+            repaired.Y,
+            repaired.Width,
+            repaired.Height,
             monitor.Width,
             monitor.Height);
         return new FenceBounds(
@@ -175,5 +203,27 @@ public sealed class MonitorLayoutService
         var right = Math.Min(bounds.X + bounds.Width, area.Right);
         var bottom = Math.Min(bounds.Y + bounds.Height, area.Bottom);
         return Math.Max(0, right - left) * Math.Max(0, bottom - top);
+    }
+
+    private static FenceBounds RepairFenceBounds(FenceConfig fence, MonitorWorkArea monitor)
+    {
+        var widthFallback = Math.Min(DefaultFenceWidth, Math.Max(1, monitor.Width));
+        var heightFallback = Math.Min(DefaultFenceHeight, Math.Max(1, monitor.Height));
+        var width = IsValidPositive(fence.Width) ? fence.Width : widthFallback;
+        var height = IsValidPositive(fence.Height) ? fence.Height : heightFallback;
+        var x = IsFinite(fence.X) ? fence.X : DefaultFenceX;
+        var y = IsFinite(fence.Y) ? fence.Y : DefaultFenceY;
+
+        return new FenceBounds(x, y, width, height);
+    }
+
+    private static bool IsValidPositive(double value)
+    {
+        return IsFinite(value) && value > 0;
+    }
+
+    private static bool IsFinite(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value);
     }
 }

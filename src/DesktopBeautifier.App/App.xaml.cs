@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using DesktopBeautifier.Models;
@@ -23,6 +23,9 @@ public partial class App : System.Windows.Application
     private readonly StartupLaunchService _startupLaunch = StartupLaunchService.CreateDefault();
     private readonly DesktopIconRecoveryController _desktopIconRecovery;
     private readonly DispatcherTimer _desktopIconRecoveryTimer;
+    private SystemEffectsController? _systemEffectsController;
+    private TaskbarWindowChangeMonitor? _taskbarWindowChangeMonitor;
+    private TaskbarDynamicStateChangeMonitor? _taskbarDynamicStateChangeMonitor;
 
     public App()
     {
@@ -85,7 +88,21 @@ public partial class App : System.Windows.Application
         }
 
         WriteStartupTrace("Setup tray icon");
-        SetupTrayIcon(window, viewModel, config);
+        SetupTrayIcon(window, viewModel, config, desktopScanner);
+        WriteStartupTrace("Start system effects");
+        _systemEffectsController = new SystemEffectsController(config);
+        _systemEffectsController.Start();
+        _taskbarWindowChangeMonitor = new TaskbarWindowChangeMonitor(() =>
+        {
+            Dispatcher.BeginInvoke(() => _systemEffectsController?.ReapplyCurrentState(), DispatcherPriority.Background);
+        });
+        _taskbarWindowChangeMonitor.Start();
+        _taskbarDynamicStateChangeMonitor = new TaskbarDynamicStateChangeMonitor(() =>
+        {
+            Dispatcher.BeginInvoke(() => _systemEffectsController?.ReapplyCurrentState(), DispatcherPriority.Background);
+        });
+        _taskbarDynamicStateChangeMonitor.Start();
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         WriteStartupTrace("Show MainWindow");
         window.Show();
         window.StartShellContextMenuWarmup(desktopItems);
@@ -98,6 +115,10 @@ public partial class App : System.Windows.Application
     {
         if (_singleInstanceGuard?.HasOwnership == true)
         {
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+            _taskbarDynamicStateChangeMonitor?.Dispose();
+            _taskbarWindowChangeMonitor?.Dispose();
+            _systemEffectsController?.Dispose();
             RestoreNativeDesktopIcons();
             UnregisterDesktopIconRecoveryHandlers();
         }
@@ -115,15 +136,22 @@ public partial class App : System.Windows.Application
             config.Fences.Add(new FenceConfig
             {
                 Id = "default",
-                Title = "默认分区"
+                Title = "榛樿鍒嗗尯"
             });
         }
     }
 
     private static bool MigrateDesktopTakeoverConfig(AppConfig config)
     {
+        var changed = false;
         if (config.Version >= 2)
         {
+            if (config.Version < 3)
+            {
+                config.Version = 3;
+                return true;
+            }
+
             return false;
         }
 
@@ -134,18 +162,26 @@ public partial class App : System.Windows.Application
             config.Fences[0].Items.Clear();
         }
 
-        return true;
+        changed = true;
+        if (config.Version < 3)
+        {
+            config.Version = 3;
+            changed = true;
+        }
+
+        return changed;
     }
 
-    private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config)
+    private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config, DesktopScanner desktopScanner)
     {
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("设置", null, (_, _) =>
+        void OpenSettings(SettingsWindowSection section)
         {
             Dispatcher.Invoke(() =>
             {
                 if (_settingsWindow is { IsVisible: true })
                 {
+                    _settingsWindow.ShowSection(section);
                     _settingsWindow.Activate();
                     return;
                 }
@@ -153,17 +189,40 @@ public partial class App : System.Windows.Application
                 _settingsWindow = new SettingsWindow(config, () =>
                 {
                     window.ApplyTheme();
+                    _systemEffectsController?.ApplyCurrentState(force: true);
                     window.RequestSave();
-                });
+                }, section);
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
                 _settingsWindow.Show();
             });
-        });
+        }
+
+        menu.Items.Add("视觉设置", null, (_, _) => OpenSettings(SettingsWindowSection.Visual));
+        menu.Items.Add("任务栏设置", null, (_, _) => OpenSettings(SettingsWindowSection.Taskbar));
         menu.Items.Add("新建分区", null, (_, _) =>
         {
             Dispatcher.Invoke(() =>
             {
                 viewModel.AddFence();
+                window.RequestSave();
+            });
+        });
+        menu.Items.Add("恢复虚拟桌面默认", null, (_, _) =>
+        {
+            Dispatcher.Invoke(() =>
+            {
+                var result = Forms.MessageBox.Show(
+                    "这会清空当前分区和虚拟桌面图标布局，并从真实桌面重新扫描图标。桌面文件不会被删除。是否继续？",
+                    "恢复虚拟桌面默认",
+                    Forms.MessageBoxButtons.YesNo,
+                    Forms.MessageBoxIcon.Warning,
+                    Forms.MessageBoxDefaultButton.Button2);
+                if (result != Forms.DialogResult.Yes)
+                {
+                    return;
+                }
+
+                viewModel.ResetVirtualDesktopLayout(desktopScanner.Scan());
                 window.RequestSave();
             });
         });
@@ -305,7 +364,13 @@ public partial class App : System.Windows.Application
 
     private void OnSessionEnding(object sender, SessionEndingEventArgs e)
     {
+        _systemEffectsController?.RestoreDefault();
         RestoreNativeDesktopIcons();
+    }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        _systemEffectsController?.ReapplyCurrentState();
     }
 
     private static void WriteStartupTrace(string message)

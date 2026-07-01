@@ -26,12 +26,15 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
+CloseApplications=no
+RestartApplications=no
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加图标："; Flags: checkedonce
 
 [Files]
 Source: "..\publish\DesktopBeautifier-win-x64\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\publish\DesktopBeautifier-win-x64\native\*"; DestDir: "{app}\native"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExeName}"
@@ -39,3 +42,60 @@ Name: "{commondesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: desk
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "启动 {#AppName}"; Flags: nowait postinstall skipifsilent
+
+[Code]
+procedure RunHidden(FileName: String; Parameters: String; WaitForExit: Boolean);
+var
+  ResultCode: Integer;
+  WaitMode: TExecWait;
+begin
+  if WaitForExit then
+    WaitMode := ewWaitUntilTerminated
+  else
+    WaitMode := ewNoWait;
+
+  Exec(FileName, Parameters, '', SW_HIDE, WaitMode, ResultCode);
+end;
+
+procedure StopProcess(ImageName: String);
+begin
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/IM "' + ImageName + '" /F /T', True);
+end;
+
+function InstalledTaskbarTapExists(): Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\native\TaskbarTap.dll'));
+end;
+
+procedure RestartExplorerIfTaskbarTapExists();
+var
+  ResultCode: Integer;
+begin
+  if not InstalledTaskbarTapExists() then
+    exit;
+
+  Log('Restart Explorer to release TaskbarTap.dll before install/uninstall.');
+  RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/IM explorer.exe /F', True);
+  Sleep(2000);
+  Exec(ExpandConstant('{win}\explorer.exe'), '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
+  Sleep(3000);
+end;
+
+procedure PrepareDesktopBeautifierFiles();
+begin
+  StopProcess('{#AppExeName}');
+  StopProcess('TaskbarTapHost.exe');
+  RestartExplorerIfTaskbarTapExists();
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  PrepareDesktopBeautifierFiles();
+  Result := '';
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  PrepareDesktopBeautifierFiles();
+  Result := True;
+end;

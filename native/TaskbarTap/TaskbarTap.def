@@ -1,0 +1,5 @@
+LIBRARY TaskbarTap
+EXPORTS
+  DesktopBeautifierHookProc
+  DllGetClassObject PRIVATE
+  DllCanUnloadNow PRIVATE

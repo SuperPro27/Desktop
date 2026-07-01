@@ -13,4 +13,14 @@ public sealed class FenceMenuInteractionPolicyTests
 
         Assert.Equal(expected, shouldOpen);
     }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void ShouldReplayRightClickAfterOverlayClose_OnlyReplaysClicksOutsideMenu(bool isPointerInsideMenu, bool expected)
+    {
+        var shouldReplay = FenceMenuInteractionPolicy.ShouldReplayRightClickAfterOverlayClose(isPointerInsideMenu);
+
+        Assert.Equal(expected, shouldReplay);
+    }
 }

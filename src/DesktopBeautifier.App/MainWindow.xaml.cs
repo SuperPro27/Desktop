@@ -19,7 +19,7 @@ namespace DesktopBeautifier.App;
 public partial class MainWindow : Window
 {
     private const double DesktopIconWidth = 86;
-    private const double DesktopIconHeight = 78;
+    private const double DesktopIconHeight = 100;
     private readonly ConfigStore _store;
     private readonly AppConfig _config;
     private readonly DebouncedAction _saveDebounced;
@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     private readonly DesktopFolderWatcher _desktopFolderWatcher;
     private readonly DesktopWindowLayer _desktopWindowLayer = new();
     private readonly MonitorLayoutService _monitorLayoutService = new();
-    private readonly DispatcherTimer _desktopLayerMaintenanceTimer;
+    private readonly DispatcherTimer? _desktopLayerMaintenanceTimer;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
     private readonly ShellContextMenuWarmupService _shellContextMenuWarmup;
@@ -63,11 +63,16 @@ public partial class MainWindow : Window
         ApplyTheme();
         _saveDebounced = new DebouncedAction(TimeSpan.FromMilliseconds(500), () => _store.SaveAsync(_config));
         _desktopFolderWatcher = DesktopFolderWatcher.CreateDefault(SyncDesktopItemsFromWatcherAsync);
-        _desktopLayerMaintenanceTimer = new DispatcherTimer(DispatcherPriority.Background)
+        var desktopLayerMaintenanceInterval = DesktopLayerMaintenancePolicy.GetPeriodicInterval();
+        if (desktopLayerMaintenanceInterval is not null)
         {
-            Interval = TimeSpan.FromMilliseconds(250)
-        };
-        _desktopLayerMaintenanceTimer.Tick += (_, _) => MaintainDesktopLayer();
+            _desktopLayerMaintenanceTimer = new DispatcherTimer(DispatcherPriority.Background)
+            {
+                Interval = desktopLayerMaintenanceInterval.Value
+            };
+            _desktopLayerMaintenanceTimer.Tick += (_, _) => MaintainDesktopLayer();
+        }
+
         ApplyCurrentDesktopLayout();
 
         DesktopSurface.AddHandler(
@@ -518,7 +523,7 @@ public partial class MainWindow : Window
         SourceInitialized -= OnSourceInitialized;
         StateChanged -= OnWindowStateChanged;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
-        _desktopLayerMaintenanceTimer.Stop();
+        _desktopLayerMaintenanceTimer?.Stop();
         _fenceMenuMouseHook?.Dispose();
         _keyboardInteractionMouseHook?.Dispose();
         _keyboardHook?.Dispose();
@@ -542,6 +547,7 @@ public partial class MainWindow : Window
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
+        ApplyCurrentDesktopLayout();
         if (!_desktopWindowLayer.AttachToDesktop(this))
         {
             WriteLayerTrace(_desktopWindowLayer.LastStatus);
@@ -549,12 +555,12 @@ public partial class MainWindow : Window
         }
 
         WriteLayerTrace(_desktopWindowLayer.LastStatus);
-        _desktopLayerMaintenanceTimer.Start();
+        _desktopLayerMaintenanceTimer?.Start();
     }
 
     private void ApplyCurrentDesktopLayout()
     {
-        var layout = _monitorLayoutService.GetCurrentLayout();
+        var layout = GetCurrentWpfDesktopLayout();
         var bounds = DesktopWindowBounds.FromLayout(layout);
         Left = bounds.Left;
         Top = bounds.Top;
@@ -565,6 +571,14 @@ public partial class MainWindow : Window
         {
             RequestSave();
         }
+    }
+
+    private DesktopLayout GetCurrentWpfDesktopLayout()
+    {
+        var layout = _monitorLayoutService.GetCurrentLayout();
+        var source = PresentationSource.FromVisual(this);
+        var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
+        return MonitorLayoutService.ScaleLayout(layout, transform.M11, transform.M22);
     }
 
     protected override void OnDeactivated(EventArgs e)
@@ -612,6 +626,7 @@ public partial class MainWindow : Window
         if (DesktopWindowStatePolicy.ShouldRestore(WindowState))
         {
             WindowState = WindowState.Normal;
+            ApplyCurrentDesktopLayout();
         }
 
         if (!_desktopWindowLayer.ReattachIfNeeded(this))
@@ -660,8 +675,15 @@ public partial class MainWindow : Window
 
     private void OnFenceMenuOverlayMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
+        var position = e.GetPosition(this);
+        var shouldReplay = FenceMenuInteractionPolicy.ShouldReplayRightClickAfterOverlayClose(
+            IsFenceMenuElement(e.OriginalSource as DependencyObject));
         CloseFenceMenu("overlay right click");
         e.Handled = true;
+        if (shouldReplay)
+        {
+            ReplayRightClickAfterOverlayClose(position);
+        }
     }
 
     private void OnFenceMenuPanelMouseButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -677,8 +699,15 @@ public partial class MainWindow : Window
 
     private void OnCoverMenuOverlayMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
     {
+        var position = e.GetPosition(this);
+        var shouldReplay = FenceMenuInteractionPolicy.ShouldReplayRightClickAfterOverlayClose(
+            IsCoverMenuElement(e.OriginalSource as DependencyObject));
         CloseCoverMenu("overlay right click");
         e.Handled = true;
+        if (shouldReplay)
+        {
+            ReplayRightClickAfterOverlayClose(position);
+        }
     }
 
     private void OnCoverMenuPanelMouseButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -959,6 +988,48 @@ public partial class MainWindow : Window
         CoverMenuOverlay.Visibility = Visibility.Collapsed;
         _activeCoverMenuFence = null;
         _activeCoverMenuItem = null;
+    }
+
+    private void ReplayRightClickAfterOverlayClose(System.Windows.Point position)
+    {
+        Dispatcher.BeginInvoke(
+            () => ShowContextMenuFromPoint(position),
+            DispatcherPriority.Input);
+    }
+
+    private void ShowContextMenuFromPoint(System.Windows.Point position)
+    {
+        var source = InputHitTest(position) as DependencyObject;
+        if (source is null)
+        {
+            return;
+        }
+
+        if (FindAncestor<FenceItemConfig>(source) is FenceItemConfig item)
+        {
+            SelectItem(item);
+            var screenPoint = PointToScreen(position);
+            if (TryShowNativeItemMenu(item.Path, screenPoint, out var action))
+            {
+                if (action == ShellContextMenuAction.Rename)
+                {
+                    RenameItem(item);
+                }
+
+                ScheduleDesktopSync(item.Path);
+            }
+            else
+            {
+                ShowFallbackItemMenu(item);
+            }
+
+            return;
+        }
+
+        if (FindAncestor<FenceControl>(source) is FenceControl { DataContext: FenceViewModel fence })
+        {
+            ShowFenceMenu(fence, position);
+        }
     }
 
     private void StartFenceMenuDismissHook()
@@ -1420,10 +1491,24 @@ public partial class MainWindow : Window
     {
         while (source is not null)
         {
-            if (source == FenceMenuOverlay ||
-                source == FenceMenuPanel ||
+            if (source == FenceMenuPanel ||
                 source == FenceSubMenuPanel ||
                 source == FenceSubMenuItems)
+            {
+                return true;
+            }
+
+            source = GetParent(source);
+        }
+
+        return false;
+    }
+
+    private bool IsCoverMenuElement(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source == CoverMenuPanel)
             {
                 return true;
             }

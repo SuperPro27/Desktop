@@ -1,0 +1,89 @@
+using System.Xml.Linq;
+using DesktopBeautifier.Models;
+
+namespace DesktopBeautifier.Tests;
+
+public sealed class VersionManagementTests
+{
+    [Fact]
+    public void DirectoryBuildProps_DefinesSingleProductVersionSource()
+    {
+        var repoRoot = FindRepoRoot();
+        var propsPath = Path.Combine(repoRoot, "Directory.Build.props");
+
+        Assert.True(File.Exists(propsPath), "根目录必须存在 Directory.Build.props 作为产品版本单一来源。");
+
+        var properties = LoadFirstPropertyGroup(propsPath);
+        Assert.Equal("1.1.1", properties["VersionPrefix"]);
+        Assert.Equal("31", properties["VersionRevision"]);
+        Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
+        Assert.Equal("$(ProductVersion)", properties["Version"]);
+        Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
+        Assert.Equal("$(ProductVersion)", properties["FileVersion"]);
+        Assert.Equal("$(ProductVersion)", properties["InformationalVersion"]);
+        Assert.Equal("false", properties["IncludeSourceRevisionInInformationalVersion"]);
+    }
+
+    [Fact]
+    public void PublishScript_ReadsVersionFromDirectoryBuildPropsBeforeFallback()
+    {
+        var repoRoot = FindRepoRoot();
+        var scriptPath = Path.Combine(repoRoot, "scripts", "Publish-DesktopBeautifierInstaller.ps1");
+        var script = File.ReadAllText(scriptPath);
+
+        Assert.Contains("Directory.Build.props", script);
+        Assert.Contains("$propsPath", script);
+        Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
+        Assert.Contains("Expand-VersionProperty", script);
+        Assert.Contains("Assert-FourPartVersion", script);
+        Assert.Contains("return \"1.1.1.31\"", script);
+    }
+
+    [Fact]
+    public void PublishScript_ReportsLockedTaskbarTapFilesWhenSingleDirectoryCannotBeCleaned()
+    {
+        var repoRoot = FindRepoRoot();
+        var scriptPath = Path.Combine(repoRoot, "scripts", "Publish-DesktopBeautifierInstaller.ps1");
+        var script = File.ReadAllText(scriptPath);
+
+        Assert.Contains("Clear-SinglePublishDirectory", script);
+        Assert.Contains("TaskbarTap.dll 可能仍被 Explorer 加载", script);
+    }
+
+    [Fact]
+    public void AppConfigVersion_RemainsConfigurationSchemaVersion()
+    {
+        var config = AppConfig.CreateDefault();
+
+        Assert.Equal(3, config.Version);
+    }
+
+    private static Dictionary<string, string> LoadFirstPropertyGroup(string propsPath)
+    {
+        var document = XDocument.Load(propsPath);
+        var propertyGroup = document.Root?.Element("PropertyGroup");
+
+        Assert.NotNull(propertyGroup);
+
+        return propertyGroup
+            .Elements()
+            .ToDictionary(element => element.Name.LocalName, element => element.Value);
+    }
+
+    private static string FindRepoRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "DesktopBeautifier.sln")))
+            {
+                return directory.FullName;
+            }
+
+            directory = directory.Parent;
+        }
+
+        throw new DirectoryNotFoundException("未找到包含 DesktopBeautifier.sln 的仓库根目录。");
+    }
+}

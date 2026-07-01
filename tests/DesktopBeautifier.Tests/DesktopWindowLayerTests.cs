@@ -20,6 +20,20 @@ public sealed class DesktopWindowLayerTests
     }
 
     [Fact]
+    public void ToDesktopHostChildStyle_UsesVisibleChildWindow()
+    {
+        var wsPopup = unchecked((nint)0x80000000);
+        var wsChild = (nint)0x40000000;
+        var wsVisible = (nint)0x10000000;
+
+        var style = DesktopWindowLayer.ToDesktopHostChildStyle(wsPopup);
+
+        Assert.Equal(0, style & wsPopup);
+        Assert.Equal(wsChild, style & wsChild);
+        Assert.Equal(wsVisible, style & wsVisible);
+    }
+
+    [Fact]
     public void ToDesktopLayerExtendedStyle_RemovesAppWindowAndTopmost()
     {
         var wsExAppWindow = (nint)0x00040000;
@@ -36,7 +50,35 @@ public sealed class DesktopWindowLayerTests
     }
 
     [Fact]
-    public void ChooseDesktopHost_PrefersDrawableWorkerWOverProgman()
+    public void NeedsTopLevelRepair_ReturnsFalseForHealthyDesktopLayer()
+    {
+        var wsPopup = unchecked((nint)0x80000000);
+        var wsVisible = (nint)0x10000000;
+        var wsExToolWindow = (nint)0x00000080;
+        var wsExNoActivate = (nint)0x08000000;
+
+        var needsRepair = DesktopWindowLayer.NeedsTopLevelRepair(
+            wsPopup | wsVisible,
+            wsExToolWindow | wsExNoActivate,
+            hasParent: false);
+
+        Assert.False(needsRepair);
+    }
+
+    [Fact]
+    public void NeedsTopLevelRepair_ReturnsTrueForEmbeddedOrInteractiveLayer()
+    {
+        var wsChild = (nint)0x40000000;
+        var wsVisible = (nint)0x10000000;
+        var wsExAppWindow = (nint)0x00040000;
+
+        Assert.True(DesktopWindowLayer.NeedsTopLevelRepair(wsChild | wsVisible, 0, hasParent: true));
+        Assert.True(DesktopWindowLayer.NeedsTopLevelRepair(wsVisible, 0, hasParent: false));
+        Assert.True(DesktopWindowLayer.NeedsTopLevelRepair(unchecked((nint)0x80000000) | wsVisible, wsExAppWindow, hasParent: false));
+    }
+
+    [Fact]
+    public void ChooseDesktopHost_DoesNotEmbedIntoWorkerW()
     {
         var windows = new[]
         {
@@ -45,12 +87,12 @@ public sealed class DesktopWindowLayerTests
         };
 
         Assert.Equal(
-            new IntPtr(2),
+            IntPtr.Zero,
             DesktopWindowLayer.ChooseDesktopHost(windows));
     }
 
     [Fact]
-    public void ChooseDesktopHost_FallsBackToShellViewHost()
+    public void ChooseDesktopHost_ReturnsZeroWhenOnlyShellViewHostsExist()
     {
         var windows = new[]
         {
@@ -60,7 +102,7 @@ public sealed class DesktopWindowLayerTests
         };
 
         Assert.Equal(
-            new IntPtr(3),
+            IntPtr.Zero,
             DesktopWindowLayer.ChooseDesktopHost(windows));
     }
 
@@ -96,5 +138,84 @@ public sealed class DesktopWindowLayerTests
         Assert.Equal(-24, placement.Y);
         Assert.Equal(3200, placement.Width);
         Assert.Equal(1056, placement.Height);
+    }
+
+    [Fact]
+    public void GetTopLevelWindowPlacement_DoesNotScaleDesktopWorkAreaCoordinates()
+    {
+        var placement = DesktopWindowLayer.GetTopLevelWindowPlacement(0, 0, 3200, 1904);
+
+        Assert.Equal(0, placement.X);
+        Assert.Equal(0, placement.Y);
+        Assert.Equal(3200, placement.Width);
+        Assert.Equal(1904, placement.Height);
+    }
+
+    [Fact]
+    public void GetTopLevelWindowPlacement_ScalesWpfLogicalCoordinatesToDevicePixels()
+    {
+        var placement = DesktopWindowLayer.GetTopLevelWindowPlacement(0, 0, 800, 476, 2, 2);
+
+        Assert.Equal(0, placement.X);
+        Assert.Equal(0, placement.Y);
+        Assert.Equal(1600, placement.Width);
+        Assert.Equal(952, placement.Height);
+    }
+
+    [Fact]
+    public void GetChildWindowPlacement_SubtractsParentScreenOrigin()
+    {
+        var placement = DesktopWindowLayer.GetChildWindowPlacement(-1280, -24, 3200, 1056, -1280, -24);
+
+        Assert.Equal(0, placement.X);
+        Assert.Equal(0, placement.Y);
+        Assert.Equal(3200, placement.Width);
+        Assert.Equal(1056, placement.Height);
+    }
+
+    [Fact]
+    public void ChooseDesktopLayerInsertAfter_UsesBottommostApplicationWindow()
+    {
+        var self = new IntPtr(10);
+        var candidates = new[]
+        {
+            new DesktopZOrderCandidate(new IntPtr(1), "Chrome_WidgetWin_1", "chrome", true, 1200, 900),
+            new DesktopZOrderCandidate(new IntPtr(2), "CabinetWClass", "explorer", true, 800, 600),
+            new DesktopZOrderCandidate(new IntPtr(3), "Progman", "explorer", true, 1600, 1000)
+        };
+
+        var insertAfter = DesktopWindowLayer.ChooseDesktopLayerInsertAfter(self, candidates);
+
+        Assert.Equal(new IntPtr(2), insertAfter);
+    }
+
+    [Fact]
+    public void ChooseDesktopLayerInsertAfter_IgnoresDesktopAndSelfWindows()
+    {
+        var self = new IntPtr(10);
+        var candidates = new[]
+        {
+            new DesktopZOrderCandidate(self, "HwndWrapper[DesktopBeautifier;;main]", "DesktopBeautifier", true, 3200, 1000),
+            new DesktopZOrderCandidate(new IntPtr(3), "WorkerW", "explorer", true, 1600, 1000),
+            new DesktopZOrderCandidate(new IntPtr(4), "Shell_TrayWnd", "explorer", true, 1600, 48)
+        };
+
+        var insertAfter = DesktopWindowLayer.ChooseDesktopLayerInsertAfter(self, candidates);
+
+        Assert.Equal(new IntPtr(4), insertAfter);
+    }
+
+    [Fact]
+    public void ChooseDesktopLayerInsertAfter_IgnoresInvisibleOrEmptyWindows()
+    {
+        var candidates = new[]
+        {
+            new DesktopZOrderCandidate(new IntPtr(1), "Chrome_WidgetWin_1", "chrome", false, 1200, 900),
+            new DesktopZOrderCandidate(new IntPtr(2), "CabinetWClass", "explorer", true, 0, 0)
+        };
+
+        var insertAfter = DesktopWindowLayer.ChooseDesktopLayerInsertAfter(new IntPtr(10), candidates);
+
+        Assert.Equal(IntPtr.Zero, insertAfter);
     }
 }

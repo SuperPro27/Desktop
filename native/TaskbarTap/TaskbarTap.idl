@@ -1,0 +1,16 @@
+import "ocidl.idl";
+
+[
+    uuid(9c9cebd7-9d7f-4e4d-81ee-9af14aa7e054),
+    version(1.0)
+]
+library DesktopBeautifierTaskbarTap
+{
+    [
+        uuid(5fdb1511-4db1-4a6a-918f-48e070110db7)
+    ]
+    coclass DesktopBeautifierTapSite
+    {
+        interface IObjectWithSite;
+    };
+};

@@ -2,7 +2,8 @@
     [string]$Configuration = "Release",
     [string]$Version = "",
     [switch]$SkipTests,
-    [switch]$OpenOutputFolder
+    [switch]$OpenOutputFolder,
+    [switch]$NoAutoRecovery
 )
 
 $ErrorActionPreference = "Stop"
@@ -11,7 +12,9 @@ Set-StrictMode -Version Latest
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $solutionPath = Join-Path $repoRoot "DesktopBeautifier.sln"
 $projectPath = Join-Path $repoRoot "src\DesktopBeautifier.App\DesktopBeautifier.App.csproj"
+$propsPath = Join-Path $repoRoot "Directory.Build.props"
 $publishDir = Join-Path $repoRoot "publish\DesktopBeautifier-win-x64"
+$singlePublishDir = Join-Path $repoRoot "publish\DesktopBeautifier-single"
 $installerScript = Join-Path $repoRoot "installer\DesktopBeautifier.iss"
 $installerOutputDir = Join-Path $repoRoot "publish\installer"
 
@@ -41,15 +44,59 @@ function Resolve-PackageVersion {
         return $Version.Trim()
     }
 
-    [xml]$project = Get-Content -LiteralPath $projectPath
-    foreach ($propertyName in @("Version", "VersionPrefix", "FileVersion", "AssemblyVersion")) {
-        $node = $project.SelectSingleNode("//PropertyGroup/$propertyName")
-        if ($null -ne $node -and -not [string]::IsNullOrWhiteSpace($node.InnerText)) {
-            return $node.InnerText.Trim()
+    if (Test-Path -LiteralPath $propsPath) {
+        [xml]$props = Get-Content -LiteralPath $propsPath
+        $properties = @{}
+        $propertyGroups = $props.SelectNodes("//PropertyGroup")
+
+        foreach ($propertyGroup in $propertyGroups) {
+            foreach ($property in $propertyGroup.ChildNodes) {
+                if ($property.NodeType -eq [System.Xml.XmlNodeType]::Element) {
+                    $properties[$property.Name] = $property.InnerText.Trim()
+                }
+            }
+        }
+
+        foreach ($propertyName in @("ProductVersion", "Version", "VersionPrefix")) {
+            if ($properties.ContainsKey($propertyName) -and -not [string]::IsNullOrWhiteSpace($properties[$propertyName])) {
+                return Expand-VersionProperty -Properties $properties -Value $properties[$propertyName]
+            }
         }
     }
 
-    return "1.0.0"
+    return "1.1.1.31"
+}
+
+function Expand-VersionProperty {
+    param(
+        [hashtable]$Properties,
+        [string]$Value
+    )
+
+    $expandedValue = $Value
+    for ($attempt = 0; $attempt -lt 10; $attempt++) {
+        $matches = [regex]::Matches($expandedValue, '\$\((?<Name>[A-Za-z0-9_.-]+)\)')
+        if ($matches.Count -eq 0) {
+            return $expandedValue.Trim()
+        }
+
+        foreach ($match in $matches) {
+            $referencedPropertyName = $match.Groups["Name"].Value
+            if ($Properties.ContainsKey($referencedPropertyName)) {
+                $expandedValue = $expandedValue.Replace($match.Value, $Properties[$referencedPropertyName])
+            }
+        }
+    }
+
+    return $expandedValue.Trim()
+}
+
+function Assert-FourPartVersion {
+    param([string]$Value)
+
+    if ($Value -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+        throw "版本号必须是四段数字格式，例如 1.1.1.9。当前值：$Value"
+    }
 }
 
 function ConvertTo-SafeFileNamePart {
@@ -64,9 +111,109 @@ function ConvertTo-SafeFileNamePart {
     return $safeValue.Trim()
 }
 
+function Stop-DesktopBeautifierProcesses {
+    $processNames = @("DesktopBeautifier", "TaskbarTapHost")
+
+    foreach ($processName in $processNames) {
+        $processes = @(Get-Process -Name $processName -ErrorAction SilentlyContinue)
+        if ($processes.Count -eq 0) {
+            continue
+        }
+
+        Write-Host "关闭正在运行的 $processName 进程..."
+        foreach ($process in $processes) {
+            try {
+                if ($process.MainWindowHandle -ne [IntPtr]::Zero) {
+                    [void]$process.CloseMainWindow()
+                }
+            }
+            catch {
+                Write-Host "无法向 $processName 发送关闭请求，将强制结束。"
+            }
+        }
+
+        Start-Sleep -Milliseconds 800
+
+        foreach ($process in $processes) {
+            try {
+                $process.Refresh()
+                if (-not $process.HasExited) {
+                    Stop-Process -Id $process.Id -Force -ErrorAction Stop
+                }
+            }
+            catch [System.InvalidOperationException] {
+            }
+        }
+    }
+}
+
+function Restart-ExplorerShell {
+    Write-Host "重启 Explorer 以释放 TaskbarTap.dll..."
+    $explorerProcesses = @(Get-Process -Name "explorer" -ErrorAction SilentlyContinue)
+    foreach ($process in $explorerProcesses) {
+        Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+    }
+
+    Start-Sleep -Seconds 2
+    Start-Process -FilePath "explorer.exe" | Out-Null
+    Start-Sleep -Seconds 3
+}
+
+function Test-TaskbarTapLockFailure {
+    param(
+        [string]$Path,
+        [System.Management.Automation.ErrorRecord]$ErrorRecord
+    )
+
+    $taskbarTapPath = Join-Path $Path "native\TaskbarTap.dll"
+    if (-not (Test-Path -LiteralPath $taskbarTapPath)) {
+        return $false
+    }
+
+    $message = $ErrorRecord.Exception.Message
+    return $message -like "*TaskbarTap.dll*" -or $message -like "*访问被拒绝*" -or $message -like "*Access*denied*"
+}
+
+function Clear-SinglePublishDirectory {
+    param([string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return
+    }
+
+    $maxAttempts = if ($NoAutoRecovery) { 1 } else { 2 }
+
+    for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
+        try {
+            Remove-Item -LiteralPath $Path -Recurse -Force
+            return
+        }
+        catch {
+            if ($attempt -lt $maxAttempts -and (Test-TaskbarTapLockFailure -Path $Path -ErrorRecord $_)) {
+                Write-Host "single 发布目录被占用，准备自动恢复后重试..."
+                Stop-DesktopBeautifierProcesses
+                Restart-ExplorerShell
+                continue
+            }
+
+            $taskbarTapPath = Join-Path $Path "native\TaskbarTap.dll"
+            if (Test-Path -LiteralPath $taskbarTapPath) {
+                throw "无法清理 single 发布目录。TaskbarTap.dll 可能仍被 Explorer 加载；请先退出 Desktop Beautifier，必要时重启 Explorer 后重试。原始错误：$($_.Exception.Message)"
+            }
+
+            throw
+        }
+    }
+}
+
 Push-Location $repoRoot
 try {
+    if (-not $NoAutoRecovery) {
+        Stop-DesktopBeautifierProcesses
+    }
+
     $packageVersion = Resolve-PackageVersion
+    Assert-FourPartVersion $packageVersion
     $safePackageVersion = ConvertTo-SafeFileNamePart $packageVersion
     if ([string]::IsNullOrWhiteSpace($safePackageVersion)) {
         throw "版本号为空，无法生成带版本号的安装包。"
@@ -106,6 +253,15 @@ try {
     $publishedExe = Join-Path $publishDir "DesktopBeautifier.exe"
     if (-not (Test-Path -LiteralPath $publishedExe)) {
         throw "发布完成后没有找到 $publishedExe"
+    }
+
+    Write-Host "同步 single 发布目录..."
+    Clear-SinglePublishDirectory $singlePublishDir
+    New-Item -ItemType Directory -Force -Path $singlePublishDir | Out-Null
+    Copy-Item -LiteralPath (Join-Path $publishDir "DesktopBeautifier.exe") -Destination $singlePublishDir -Force
+    $publishedNativeDir = Join-Path $publishDir "native"
+    if (Test-Path -LiteralPath $publishedNativeDir) {
+        Copy-Item -LiteralPath $publishedNativeDir -Destination $singlePublishDir -Recurse -Force
     }
 
     $innoCompiler = Resolve-InnoCompiler

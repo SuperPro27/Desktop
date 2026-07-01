@@ -83,4 +83,22 @@ public sealed class MonitorLayoutServiceTests
         Assert.Equal(360, bounds.Width);
         Assert.Equal(240, bounds.Height);
     }
+
+    [Fact]
+    public void ScaleLayout_ConvertsSystemPixelsToWpfLogicalUnits()
+    {
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 1600, 952, 1)
+        ]);
+
+        var scaled = MonitorLayoutService.ScaleLayout(layout, 0.8, 0.8);
+
+        Assert.Equal("primary", scaled.PrimaryMonitorId);
+        Assert.Equal(1280, scaled.VirtualBounds.Width);
+        Assert.Equal(761.6, scaled.VirtualBounds.Height, 3);
+        var area = Assert.Single(scaled.WorkAreas);
+        Assert.Equal(1280, area.Width);
+        Assert.Equal(761.6, area.Height, 3);
+    }
 }

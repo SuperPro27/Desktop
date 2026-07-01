@@ -6,4 +6,9 @@ public static class FenceMenuInteractionPolicy
     {
         return !isFenceItemSource;
     }
+
+    public static bool ShouldReplayRightClickAfterOverlayClose(bool isPointerInsideMenu)
+    {
+        return !isPointerInsideMenu;
+    }
 }

@@ -10,9 +10,10 @@ public sealed class MainViewModel
     private const double DesktopItemDefaultLeft = 28;
     private const double DesktopItemDefaultTop = 28;
     private const double DesktopItemWidth = 86;
-    private const double DesktopItemHeight = 78;
+    private const double DesktopItemHeight = 100;
     private const double DesktopItemColumnStep = 94;
-    private const double DesktopItemRowStep = 86;
+    private const double DesktopItemRowStep = 112;
+    private const double DesktopItemBottomInset = 24;
     private readonly AppConfig _config;
     private DesktopLayout? _desktopLayout;
 
@@ -278,6 +279,46 @@ public sealed class MainViewModel
         return changed;
     }
 
+    public void ResetVirtualDesktopLayout(IEnumerable<FenceItemConfig> scannedDesktopItems)
+    {
+        _config.Fences.Clear();
+        _config.DesktopItemLayouts.Clear();
+
+        var defaultFence = new FenceConfig
+        {
+            Id = "default",
+            Title = "默认分区",
+            MonitorId = _desktopLayout?.PrimaryMonitorId ?? "primary",
+            IconSize = _config.Theme.DefaultIconSize,
+            ShowLabels = _config.Theme.DefaultShowLabels
+        };
+        _config.Fences.Add(defaultFence);
+
+        Fences.Clear();
+        var fenceViewModel = new FenceViewModel(defaultFence);
+        if (_desktopLayout is not null)
+        {
+            fenceViewModel.SetCanvasBounds(MonitorLayoutService.ToCanvasBounds(defaultFence, _desktopLayout));
+        }
+
+        Fences.Add(fenceViewModel);
+
+        DesktopItems.Clear();
+        foreach (var scannedItem in scannedDesktopItems)
+        {
+            var item = new FenceItemConfig
+            {
+                Id = scannedItem.Id,
+                Kind = scannedItem.Kind,
+                Path = scannedItem.Path,
+                DisplayName = scannedItem.DisplayName,
+                CoverImagePath = scannedItem.CoverImagePath
+            };
+            ApplyDesktopItemLayout(item, DesktopItems.Count);
+            DesktopItems.Add(item);
+        }
+    }
+
     public bool ConstrainFences(double desktopWidth, double desktopHeight)
     {
         var changed = false;
@@ -285,8 +326,8 @@ public sealed class MainViewModel
         {
             changed |= SetFenceBounds(
                 fence,
-                fence.X,
-                fence.Y,
+                fence.CanvasX,
+                fence.CanvasY,
                 fence.Width,
                 fence.Height,
                 desktopWidth,
@@ -369,21 +410,35 @@ public sealed class MainViewModel
         FenceSnapMode snapMode = FenceSnapMode.Move)
     {
         var requestedBounds = new FenceBounds(x, y, width, height);
-        var siblingBounds = Fences
-            .Where(candidate => !ReferenceEquals(candidate, fence))
-            .Select(candidate => new FenceBounds(candidate.CanvasX, candidate.CanvasY, candidate.Width, candidate.Height))
-            .ToList();
+        var config = FindFenceConfig(fence);
+        var monitorSnapContext = enableSnap && _desktopLayout is not null && config is not null
+            ? CreateMonitorSnapContext(config, requestedBounds, snapMode)
+            : null;
+        var siblingBounds = GetSiblingBounds(fence, monitorSnapContext?.MonitorId, monitorSnapContext?.CanvasBounds);
         FenceBounds bounds;
         if (enableSnap)
         {
+            var snapRequest = monitorSnapContext is null
+                ? requestedBounds
+                : ToLocalBounds(requestedBounds, monitorSnapContext.Value.CanvasBounds);
+            var snapWidth = monitorSnapContext?.CanvasBounds.Width ?? desktopWidth;
+            var snapHeight = monitorSnapContext?.CanvasBounds.Height ?? desktopHeight;
             var snapResult = FenceSnapService.AdjustWithGuides(
-                requestedBounds,
-                desktopWidth,
-                desktopHeight,
+                snapRequest,
+                snapWidth,
+                snapHeight,
                 siblingBounds,
                 mode: snapMode);
             bounds = snapResult.Bounds;
-            ReplaceSnapGuides(snapResult.Guides);
+            if (monitorSnapContext is not null)
+            {
+                bounds = ToCanvasBounds(bounds, monitorSnapContext.Value.CanvasBounds);
+                ReplaceSnapGuides(OffsetSnapGuides(snapResult.Guides, monitorSnapContext.Value.CanvasBounds));
+            }
+            else
+            {
+                ReplaceSnapGuides(snapResult.Guides);
+            }
         }
         else
         {
@@ -398,7 +453,7 @@ public sealed class MainViewModel
             Math.Abs(fence.Height - bounds.Height) >= 0.1;
 
         fence.VisualState.IsSnapHighlighted = enableSnap && BoundsDiffer(requestedBounds, bounds);
-        if (_desktopLayout is not null && FindFenceConfig(fence) is { } config)
+        if (_desktopLayout is not null && config is not null)
         {
             MonitorLayoutService.SaveCanvasBounds(config, bounds, _desktopLayout);
             var canvasBounds = MonitorLayoutService.ToCanvasBounds(config, _desktopLayout);
@@ -415,6 +470,25 @@ public sealed class MainViewModel
         }
 
         return changed;
+    }
+
+    private List<FenceBounds> GetSiblingBounds(
+        FenceViewModel fence,
+        string? monitorId,
+        FenceBounds? monitorCanvasBounds)
+    {
+        var siblings = Fences.Where(candidate => !ReferenceEquals(candidate, fence));
+        if (monitorId is not null)
+        {
+            siblings = siblings.Where(candidate =>
+                FindFenceConfig(candidate) is { } config &&
+                string.Equals(config.MonitorId, monitorId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        return siblings
+            .Select(candidate => new FenceBounds(candidate.CanvasX, candidate.CanvasY, candidate.Width, candidate.Height))
+            .Select(bounds => monitorCanvasBounds is null ? bounds : ToLocalBounds(bounds, monitorCanvasBounds.Value))
+            .ToList();
     }
 
     public void ClearSnapGuides()
@@ -452,6 +526,94 @@ public sealed class MainViewModel
     private FenceConfig? FindFenceConfig(FenceViewModel fence)
     {
         return _config.Fences.FirstOrDefault(item => item.Id == fence.Id);
+    }
+
+    private MonitorSnapContext? CreateMonitorSnapContext(
+        FenceConfig config,
+        FenceBounds requestedBounds,
+        FenceSnapMode snapMode)
+    {
+        if (_desktopLayout is null)
+        {
+            return null;
+        }
+
+        var currentMonitor = _desktopLayout.FindWorkArea(config.MonitorId) ?? _desktopLayout.FindPrimaryWorkArea();
+        var targetMonitor = snapMode == FenceSnapMode.Move
+            ? SelectMoveTargetMonitor(currentMonitor, requestedBounds)
+            : currentMonitor;
+        return new MonitorSnapContext(
+            targetMonitor.MonitorId,
+            ToCanvasWorkArea(targetMonitor, _desktopLayout));
+    }
+
+    private MonitorWorkArea SelectMoveTargetMonitor(MonitorWorkArea currentMonitor, FenceBounds requestedBounds)
+    {
+        if (_desktopLayout is null)
+        {
+            return currentMonitor;
+        }
+
+        var currentCanvasBounds = ToCanvasWorkArea(currentMonitor, _desktopLayout);
+        var centerX = requestedBounds.X + requestedBounds.Width / 2;
+        var centerY = requestedBounds.Y + requestedBounds.Height / 2;
+        if (ContainsPoint(currentCanvasBounds, centerX, centerY))
+        {
+            return currentMonitor;
+        }
+
+        return _desktopLayout.WorkAreas
+            .FirstOrDefault(area => ContainsPoint(ToCanvasWorkArea(area, _desktopLayout), centerX, centerY)) ??
+            currentMonitor;
+    }
+
+    private static bool ContainsPoint(FenceBounds bounds, double x, double y)
+    {
+        return x >= bounds.X &&
+            x <= bounds.X + bounds.Width &&
+            y >= bounds.Y &&
+            y <= bounds.Y + bounds.Height;
+    }
+
+    private static FenceBounds ToCanvasWorkArea(MonitorWorkArea monitor, DesktopLayout layout)
+    {
+        return new FenceBounds(
+            monitor.X - layout.VirtualBounds.X,
+            monitor.Y - layout.VirtualBounds.Y,
+            monitor.Width,
+            monitor.Height);
+    }
+
+    private static FenceBounds ToLocalBounds(FenceBounds bounds, FenceBounds monitorCanvasBounds)
+    {
+        return bounds with
+        {
+            X = bounds.X - monitorCanvasBounds.X,
+            Y = bounds.Y - monitorCanvasBounds.Y
+        };
+    }
+
+    private static FenceBounds ToCanvasBounds(FenceBounds bounds, FenceBounds monitorCanvasBounds)
+    {
+        return bounds with
+        {
+            X = bounds.X + monitorCanvasBounds.X,
+            Y = bounds.Y + monitorCanvasBounds.Y
+        };
+    }
+
+    private static IReadOnlyList<SnapGuide> OffsetSnapGuides(
+        IReadOnlyList<SnapGuide> guides,
+        FenceBounds monitorCanvasBounds)
+    {
+        return guides
+            .Select(guide => guide with
+            {
+                Position = guide.Position + (guide.Orientation == SnapGuideOrientation.Vertical
+                    ? monitorCanvasBounds.X
+                    : monitorCanvasBounds.Y)
+            })
+            .ToList();
     }
 
     private void ApplyDesktopItemLayout(FenceItemConfig item, int index)
@@ -518,19 +680,90 @@ public sealed class MainViewModel
 
     private DesktopItemLayoutConfig CreateDefaultDesktopItemLayout(string path, int index)
     {
-        var monitor = _desktopLayout?.FindPrimaryWorkArea();
-        var columns = monitor is null
-            ? 1
-            : Math.Max(1, (int)((monitor.Width - DesktopItemDefaultLeft * 2) / DesktopItemColumnStep));
+        var placement = CreateDefaultDesktopItemPlacement(index);
         return new DesktopItemLayoutConfig
         {
             Path = path,
-            MonitorId = monitor?.MonitorId ?? "primary",
-            X = DesktopItemDefaultLeft + index % columns * DesktopItemColumnStep,
-            Y = DesktopItemDefaultTop + index / columns * DesktopItemRowStep,
+            MonitorId = placement.MonitorId,
+            X = placement.X,
+            Y = placement.Y,
             Width = DesktopItemWidth,
             Height = DesktopItemHeight
         };
+    }
+
+    private DesktopItemLayoutConfig CreateDefaultDesktopItemPlacement(int index)
+    {
+        if (_desktopLayout is null)
+        {
+            return new DesktopItemLayoutConfig
+            {
+                MonitorId = "primary",
+                X = DesktopItemDefaultLeft,
+                Y = DesktopItemDefaultTop
+            };
+        }
+
+        var monitors = GetDefaultDesktopItemMonitorOrder().ToList();
+        var remaining = Math.Max(0, index);
+        for (var monitorIndex = 0; monitorIndex < monitors.Count; monitorIndex++)
+        {
+            var monitor = monitors[monitorIndex];
+            var rows = GetDefaultDesktopItemRows(monitor);
+            var columns = GetDefaultDesktopItemColumns(monitor);
+            var capacity = rows * columns;
+            var isLastMonitor = monitorIndex == monitors.Count - 1;
+            if (!isLastMonitor && remaining >= capacity)
+            {
+                remaining -= capacity;
+                continue;
+            }
+
+            return new DesktopItemLayoutConfig
+            {
+                MonitorId = monitor.MonitorId,
+                X = DesktopItemDefaultLeft + remaining / rows * DesktopItemColumnStep,
+                Y = DesktopItemDefaultTop + remaining % rows * DesktopItemRowStep
+            };
+        }
+
+        return new DesktopItemLayoutConfig
+        {
+            MonitorId = _desktopLayout.PrimaryMonitorId,
+            X = DesktopItemDefaultLeft,
+            Y = DesktopItemDefaultTop
+        };
+    }
+
+    private IEnumerable<MonitorWorkArea> GetDefaultDesktopItemMonitorOrder()
+    {
+        if (_desktopLayout is null)
+        {
+            yield break;
+        }
+
+        var primary = _desktopLayout.FindPrimaryWorkArea();
+        yield return primary;
+
+        foreach (var monitor in _desktopLayout.WorkAreas
+            .Where(area => !string.Equals(area.MonitorId, primary.MonitorId, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(area => area.X)
+            .ThenBy(area => area.Y))
+        {
+            yield return monitor;
+        }
+    }
+
+    private static int GetDefaultDesktopItemRows(MonitorWorkArea monitor)
+    {
+        var availableHeight = monitor.Height - DesktopItemDefaultTop - DesktopItemBottomInset - DesktopItemHeight;
+        return Math.Max(1, (int)Math.Floor(availableHeight / DesktopItemRowStep) + 1);
+    }
+
+    private static int GetDefaultDesktopItemColumns(MonitorWorkArea monitor)
+    {
+        var availableWidth = monitor.Width - DesktopItemDefaultLeft * 2 - DesktopItemWidth;
+        return Math.Max(1, (int)Math.Floor(availableWidth / DesktopItemColumnStep) + 1);
     }
 
     private static FenceConfig CreateLayoutFence(DesktopItemLayoutConfig layout)
@@ -603,4 +836,6 @@ public sealed class MainViewModel
 
         return changed;
     }
+
+    private readonly record struct MonitorSnapContext(string MonitorId, FenceBounds CanvasBounds);
 }

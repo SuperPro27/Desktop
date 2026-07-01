@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
 using System.Windows.Interop;
+using System.Diagnostics;
 using System.Windows.Media;
 
 namespace DesktopBeautifier.Services;
@@ -13,6 +14,14 @@ public readonly record struct DesktopHostCandidate(
     bool IsDrawableWorker);
 
 public readonly record struct DesktopChildPlacement(int X, int Y, int Width, int Height);
+
+public readonly record struct DesktopZOrderCandidate(
+    IntPtr Hwnd,
+    string ClassName,
+    string ProcessName,
+    bool IsVisible,
+    int Width,
+    int Height);
 
 public sealed class DesktopWindowLayer
 {
@@ -50,26 +59,20 @@ public sealed class DesktopWindowLayer
             return false;
         }
 
-        var style = GetWindowLongPtr(hwnd, GwlStyle);
-        var extendedStyle = GetWindowLongPtr(hwnd, GwlExStyle);
-        SetWindowLongPtr(hwnd, GwlStyle, ToDesktopLayerStyle(style));
-        SetWindowLongPtr(hwnd, GwlExStyle, ToDesktopLayerExtendedStyle(extendedStyle));
         window.Topmost = false;
         InstallMouseActivateHook(hwnd);
 
-        if (GetParent(hwnd) != IntPtr.Zero)
+        SetWindowLongPtr(hwnd, GwlStyle, ToDesktopLayerStyle(GetWindowLongPtr(hwnd, GwlStyle)));
+        SetWindowLongPtr(hwnd, GwlExStyle, ToDesktopLayerExtendedStyle(GetWindowLongPtr(hwnd, GwlExStyle)));
+        if ((GetWindowLongPtr(hwnd, GwlStyle) & WsChild) != 0)
         {
             SetParent(hwnd, IntPtr.Zero);
-            if (GetParent(hwnd) != IntPtr.Zero)
-            {
-                LastStatus = $"Desktop layer attach failed: SetParent did not restore top-level hwnd={FormatHwnd(hwnd)}.";
-                return false;
-            }
+            SetWindowLongPtr(hwnd, GwlStyle, ToDesktopLayerStyle(GetWindowLongPtr(hwnd, GwlStyle)));
         }
 
         var positioned = SetWindowPosition(window);
         LastStatus = positioned
-            ? $"Desktop layer attached: hwnd={FormatHwnd(hwnd)}, parent=none, rect={DescribeRect(hwnd)}, foreground={DescribeWindow(GetForegroundWindow())}."
+            ? $"Desktop layer attached: hwnd={FormatHwnd(hwnd)}, parent=top-level, rect={DescribeRect(hwnd)}, foreground={DescribeWindow(GetForegroundWindow())}."
             : $"Desktop layer attach failed: SetWindowPos failed, hwnd={FormatHwnd(hwnd)}.";
         return positioned;
     }
@@ -83,11 +86,21 @@ public sealed class DesktopWindowLayer
             return false;
         }
 
-        var positioned = SetWindowPosition(window);
-        LastStatus = positioned
-            ? $"Desktop layer health check ok: hwnd={FormatHwnd(hwnd)}, parent=none, rect={DescribeRect(hwnd)}, foreground={DescribeWindow(GetForegroundWindow())}."
-            : $"Desktop layer health check failed: SetWindowPos failed, hwnd={FormatHwnd(hwnd)}.";
-        return positioned;
+        var parent = GetParent(hwnd);
+        var style = GetWindowLongPtr(hwnd, GwlStyle);
+        var extendedStyle = GetWindowLongPtr(hwnd, GwlExStyle);
+        if (!NeedsTopLevelRepair(style, extendedStyle, parent != IntPtr.Zero))
+        {
+            LastStatus = $"Desktop layer health check ok: hwnd={FormatHwnd(hwnd)}, parent=top-level, rect={DescribeRect(hwnd)}.";
+            return true;
+        }
+
+        if (parent != IntPtr.Zero)
+        {
+            SetParent(hwnd, IntPtr.Zero);
+        }
+
+        return AttachToDesktop(window);
     }
 
     public static nint ToDesktopLayerStyle(nint style)
@@ -95,37 +108,31 @@ public sealed class DesktopWindowLayer
         return (style & ~WsChild) | WsPopup | WsVisible;
     }
 
+    public static nint ToDesktopHostChildStyle(nint style)
+    {
+        return (style & ~WsPopup) | WsChild | WsVisible;
+    }
+
     public static nint ToDesktopLayerExtendedStyle(nint style)
     {
         return (style & ~WsExAppWindow & ~WsExTopmost) | WsExToolWindow | WsExNoActivate;
     }
 
+    public static bool NeedsTopLevelRepair(nint style, nint extendedStyle, bool hasParent)
+    {
+        return hasParent ||
+            (style & WsChild) != 0 ||
+            (style & WsPopup) == 0 ||
+            (style & WsVisible) == 0 ||
+            (extendedStyle & WsExAppWindow) != 0 ||
+            (extendedStyle & WsExTopmost) != 0 ||
+            (extendedStyle & WsExToolWindow) == 0 ||
+            (extendedStyle & WsExNoActivate) == 0;
+    }
+
     public static IntPtr ChooseDesktopHost(IEnumerable<DesktopHostCandidate> candidates)
     {
-        var materialized = candidates.ToList();
-        var drawableWorker = materialized.FirstOrDefault(candidate =>
-            candidate.ClassName == "WorkerW" && candidate.IsDrawableWorker);
-        if (drawableWorker.Hwnd != IntPtr.Zero)
-        {
-            return drawableWorker.Hwnd;
-        }
-
-        var shellView = materialized.FirstOrDefault(candidate =>
-            candidate.ClassName == "SHELLDLL_DefView" && candidate.HasShellView);
-        if (shellView.Hwnd != IntPtr.Zero)
-        {
-            return shellView.Hwnd;
-        }
-
-        var shellWorker = materialized.FirstOrDefault(candidate =>
-            candidate.ClassName == "WorkerW" && candidate.HasShellView).Hwnd;
-        if (shellWorker != IntPtr.Zero)
-        {
-            return shellWorker;
-        }
-
-        return materialized.FirstOrDefault(candidate =>
-            candidate.ClassName == "Progman" && candidate.HasShellView).Hwnd;
+        return IntPtr.Zero;
     }
 
     public static DesktopChildPlacement GetChildWindowPlacement(int width, int height)
@@ -133,12 +140,100 @@ public sealed class DesktopWindowLayer
         return GetChildWindowPlacement(0, 0, width, height);
     }
 
+    public static DesktopChildPlacement GetTopLevelWindowPlacement(double x, double y, double width, double height)
+    {
+        return GetTopLevelWindowPlacement(x, y, width, height, 1, 1);
+    }
+
+    public static DesktopChildPlacement GetTopLevelWindowPlacement(
+        double x,
+        double y,
+        double width,
+        double height,
+        double scaleX,
+        double scaleY)
+    {
+        return new DesktopChildPlacement(
+            (int)Math.Round(x * scaleX),
+            (int)Math.Round(y * scaleY),
+            (int)Math.Round(width * scaleX),
+            (int)Math.Round(height * scaleY));
+    }
+
     public static DesktopChildPlacement GetChildWindowPlacement(int x, int y, int width, int height)
     {
         return new DesktopChildPlacement(x, y, width, height);
     }
 
+    public static DesktopChildPlacement GetChildWindowPlacement(
+        int x,
+        int y,
+        int width,
+        int height,
+        int parentScreenX,
+        int parentScreenY)
+    {
+        return new DesktopChildPlacement(x - parentScreenX, y - parentScreenY, width, height);
+    }
+
+    public static IntPtr ChooseDesktopLayerInsertAfter(
+        IntPtr self,
+        IEnumerable<DesktopZOrderCandidate> zOrderCandidates)
+    {
+        var materialized = zOrderCandidates.ToList();
+        var bottommostApplicationWindow = materialized
+            .Where(candidate => IsApplicationZOrderCandidate(self, candidate))
+            .Select(candidate => candidate.Hwnd)
+            .LastOrDefault();
+
+        if (bottommostApplicationWindow != IntPtr.Zero)
+        {
+            return bottommostApplicationWindow;
+        }
+
+        var topmostTaskbarWindow = materialized
+            .Where(candidate => candidate.IsVisible && TaskbarWindowFinder.IsTaskbarClassName(candidate.ClassName))
+            .Select(candidate => candidate.Hwnd)
+            .FirstOrDefault();
+
+        return topmostTaskbarWindow == IntPtr.Zero
+            ? HwndTop
+            : topmostTaskbarWindow;
+    }
+
+    private bool TryAttachToDesktopHost(Window window, IntPtr hwnd)
+    {
+        var host = FindDesktopHost();
+        if (host == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        SetWindowLongPtr(hwnd, GwlStyle, ToDesktopHostChildStyle(GetWindowLongPtr(hwnd, GwlStyle)));
+        SetWindowLongPtr(hwnd, GwlExStyle, ToDesktopLayerExtendedStyle(GetWindowLongPtr(hwnd, GwlExStyle)));
+        if (GetParent(hwnd) != host)
+        {
+            SetParent(hwnd, host);
+            if (GetParent(hwnd) != host)
+            {
+                LastStatus = $"Desktop layer host attach failed: SetParent failed, hwnd={FormatHwnd(hwnd)}, host={DescribeWindow(host)}.";
+                return false;
+            }
+        }
+
+        var positioned = SetWindowPosition(window, host);
+        LastStatus = positioned
+            ? $"Desktop layer attached: hwnd={FormatHwnd(hwnd)}, parent={DescribeWindow(host)}, rect={DescribeRect(hwnd)}, foreground={DescribeWindow(GetForegroundWindow())}."
+            : $"Desktop layer host attach failed: SetWindowPos failed, hwnd={FormatHwnd(hwnd)}, host={DescribeWindow(host)}.";
+        return positioned;
+    }
+
     private bool SetWindowPosition(Window window)
+    {
+        return SetWindowPosition(window, IntPtr.Zero);
+    }
+
+    private bool SetWindowPosition(Window window, IntPtr parent)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
@@ -148,11 +243,22 @@ public sealed class DesktopWindowLayer
 
         var source = PresentationSource.FromVisual(window);
         var transform = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
-        var x = (int)Math.Round(window.Left * transform.M11);
-        var y = (int)Math.Round(window.Top * transform.M22);
-        var width = (int)Math.Round(window.Width * transform.M11);
-        var height = (int)Math.Round(window.Height * transform.M22);
-        var placement = GetChildWindowPlacement(x, y, width, height);
+        var topLevelPlacement = GetTopLevelWindowPlacement(
+            window.Left,
+            window.Top,
+            window.Width,
+            window.Height,
+            transform.M11,
+            transform.M22);
+        var placement = parent != IntPtr.Zero && GetWindowRect(parent, out var parentRect)
+            ? GetChildWindowPlacement(
+                topLevelPlacement.X,
+                topLevelPlacement.Y,
+                topLevelPlacement.Width,
+                topLevelPlacement.Height,
+                parentRect.Left,
+                parentRect.Top)
+            : topLevelPlacement;
 
         if (IsIconic(hwnd))
         {
@@ -165,7 +271,7 @@ public sealed class DesktopWindowLayer
 
         return SetWindowPos(
             hwnd,
-            GetDesktopLayerInsertAfter(hwnd),
+            parent == IntPtr.Zero ? GetDesktopLayerInsertAfter(hwnd) : HwndTop,
             placement.X,
             placement.Y,
             placement.Width,
@@ -175,22 +281,66 @@ public sealed class DesktopWindowLayer
 
     private static IntPtr GetDesktopLayerInsertAfter(IntPtr hwnd)
     {
-        var foreground = GetForegroundWindow();
-        var rootForeground = foreground == IntPtr.Zero ? IntPtr.Zero : GetAncestor(foreground, GaRoot);
-        if (rootForeground == IntPtr.Zero ||
-            rootForeground == hwnd ||
-            IsDesktopWindow(rootForeground))
-        {
-            return HwndTop;
-        }
-
-        return rootForeground;
+        return ChooseDesktopLayerInsertAfter(hwnd, EnumerateZOrderCandidates());
     }
 
     private static bool IsDesktopWindow(IntPtr hwnd)
     {
         var className = GetWindowClassName(hwnd);
         return className is "Progman" or "WorkerW" or "SHELLDLL_DefView";
+    }
+
+    private static bool IsApplicationZOrderCandidate(IntPtr self, DesktopZOrderCandidate candidate)
+    {
+        if (!candidate.IsVisible ||
+            candidate.Hwnd == IntPtr.Zero ||
+            candidate.Hwnd == self ||
+            candidate.Width <= 0 ||
+            candidate.Height <= 0)
+        {
+            return false;
+        }
+
+        if (candidate.ProcessName.Equals("DesktopBeautifier", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return !IsDesktopClassName(candidate.ClassName) &&
+            !TaskbarWindowFinder.IsTaskbarClassName(candidate.ClassName);
+    }
+
+    private static bool IsDesktopClassName(string className)
+    {
+        return className is "Progman" or "WorkerW" or "SHELLDLL_DefView";
+    }
+
+    private static IEnumerable<DesktopZOrderCandidate> EnumerateZOrderCandidates()
+    {
+        var candidates = new List<DesktopZOrderCandidate>();
+        EnumWindows((hwnd, _) =>
+        {
+            var className = GetWindowClassName(hwnd);
+            var processName = GetProcessName(hwnd);
+            var width = 0;
+            var height = 0;
+            if (GetWindowRect(hwnd, out var rect))
+            {
+                width = Math.Max(0, rect.Right - rect.Left);
+                height = Math.Max(0, rect.Bottom - rect.Top);
+            }
+
+            candidates.Add(new DesktopZOrderCandidate(
+                hwnd,
+                className,
+                processName,
+                IsWindowVisible(hwnd),
+                width,
+                height));
+            return true;
+        }, IntPtr.Zero);
+
+        return candidates;
     }
 
     private void InstallMouseActivateHook(IntPtr hwnd)
@@ -277,7 +427,7 @@ public sealed class DesktopWindowLayer
     private static bool IsUsableDesktopHost(IntPtr hwnd)
     {
         var className = GetWindowClassName(hwnd);
-        return className == "WorkerW" || className == "Progman" || className == "SHELLDLL_DefView";
+        return className == "WorkerW" && IsWindowVisible(hwnd) && !HasShellView(hwnd);
     }
 
     private static void RefreshWorkerWindows()
@@ -331,6 +481,21 @@ public sealed class DesktopWindowLayer
         return $"0x{hwnd.ToInt64():x}";
     }
 
+    private static string GetProcessName(IntPtr handle)
+    {
+        try
+        {
+            _ = GetWindowThreadProcessId(handle, out var processId);
+            return processId == 0
+                ? string.Empty
+                : Process.GetProcessById((int)processId).ProcessName;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern nint GetWindowLongPtr(IntPtr hWnd, int nIndex);
 
@@ -365,6 +530,9 @@ public sealed class DesktopWindowLayer
 
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr hwnd, int flags);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool GetWindowRect(IntPtr hwnd, out Rect rect);
