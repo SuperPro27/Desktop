@@ -225,6 +225,50 @@ public partial class MainWindow : Window
         }
     }
 
+    public bool? ShowDialogOnPrimary(Window dialog)
+    {
+        PreparePrimaryWindow(dialog);
+        return dialog.ShowDialog();
+    }
+
+    public void ShowWindowOnPrimary(Window window)
+    {
+        PreparePrimaryWindow(window);
+        window.Show();
+    }
+
+    public MessageBoxResult ShowPrimaryMessageBox(
+        string message,
+        string caption,
+        MessageBoxButton buttons,
+        MessageBoxImage icon,
+        MessageBoxResult defaultResult = MessageBoxResult.None)
+    {
+        var owner = CreatePrimaryAnchorWindow();
+        try
+        {
+            owner.Show();
+            return System.Windows.MessageBox.Show(owner, message, caption, buttons, icon, defaultResult);
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    public FenceMenuPlacement ClampPopupToCurrentMonitor(
+        System.Windows.Point canvasPosition,
+        double popupWidth,
+        double popupHeight)
+    {
+        return ScreenPlacementService.ClampPopupToMonitor(
+            canvasPosition.X,
+            canvasPosition.Y,
+            popupWidth,
+            popupHeight,
+            GetCurrentWpfDesktopLayout());
+    }
+
     public void ShowFenceMenu(FenceViewModel fence, System.Windows.Point position)
     {
         var stopwatch = Stopwatch.StartNew();
@@ -269,8 +313,10 @@ public partial class MainWindow : Window
             position.Y,
             CoverMenuWidth,
             CoverMenuHeight,
-            GetDesktopWidth(),
-            GetDesktopHeight());
+            ScreenPlacementService.GetMonitorCanvasBoundsForPoint(
+                position.X,
+                position.Y,
+                GetCurrentWpfDesktopLayout()));
         Canvas.SetLeft(CoverMenuPanel, placement.X);
         Canvas.SetTop(CoverMenuPanel, placement.Y);
         CoverMenuOverlay.Visibility = Visibility.Visible;
@@ -294,8 +340,10 @@ public partial class MainWindow : Window
             position.Y,
             FenceMenuWidth,
             FenceMenuHeight,
-            GetDesktopWidth(),
-            GetDesktopHeight());
+            ScreenPlacementService.GetMonitorCanvasBoundsForPoint(
+                position.X,
+                position.Y,
+                GetCurrentWpfDesktopLayout()));
         Canvas.SetLeft(FenceMenuPanel, placement.X);
         Canvas.SetTop(FenceMenuPanel, placement.Y);
         FenceSubMenuPanel.Visibility = Visibility.Collapsed;
@@ -393,7 +441,7 @@ public partial class MainWindow : Window
         }
         else
         {
-            ShowFallbackItemMenu(item);
+            ShowFallbackItemMenu(item, screenPoint);
         }
     }
 
@@ -581,6 +629,81 @@ public partial class MainWindow : Window
         return MonitorLayoutService.ScaleLayout(layout, transform.M11, transform.M22);
     }
 
+    private void PreparePrimaryWindow(Window window)
+    {
+        window.Owner = this;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        PlaceWindowOnPrimary(window);
+        window.ContentRendered += (_, _) => PlaceWindowOnPrimary(window);
+    }
+
+    private void PlaceWindowOnPrimary(Window window)
+    {
+        var layout = GetCurrentWpfDesktopLayout();
+        var placement = ScreenPlacementService.CenterInPrimary(
+            ResolvePlacementWidth(window),
+            ResolvePlacementHeight(window),
+            layout);
+        window.Left = Left + placement.X;
+        window.Top = Top + placement.Y;
+    }
+
+    private Window CreatePrimaryAnchorWindow()
+    {
+        var anchor = new Window
+        {
+            Owner = this,
+            WindowStartupLocation = WindowStartupLocation.Manual,
+            WindowStyle = WindowStyle.None,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+            ShowActivated = false,
+            AllowsTransparency = true,
+            Opacity = 0,
+            Width = 1,
+            Height = 1
+        };
+        PlaceWindowOnPrimary(anchor);
+        return anchor;
+    }
+
+    private bool? ShowOpenFileDialogOnPrimary(Microsoft.Win32.OpenFileDialog dialog)
+    {
+        var owner = CreatePrimaryAnchorWindow();
+        try
+        {
+            owner.Show();
+            return dialog.ShowDialog(owner);
+        }
+        finally
+        {
+            owner.Close();
+        }
+    }
+
+    private static double ResolvePlacementWidth(Window window)
+    {
+        return GetFinitePositive(window.ActualWidth) ??
+            GetFinitePositive(window.Width) ??
+            GetFinitePositive(window.MinWidth) ??
+            360;
+    }
+
+    private static double ResolvePlacementHeight(Window window)
+    {
+        return GetFinitePositive(window.ActualHeight) ??
+            GetFinitePositive(window.Height) ??
+            GetFinitePositive(window.MinHeight) ??
+            220;
+    }
+
+    private static double? GetFinitePositive(double value)
+    {
+        return !double.IsNaN(value) && !double.IsInfinity(value) && value > 0
+            ? value
+            : null;
+    }
+
     protected override void OnDeactivated(EventArgs e)
     {
         if (DataContext is MainViewModel viewModel)
@@ -742,7 +865,7 @@ public partial class MainWindow : Window
             Multiselect = false
         };
         CloseCoverMenu("choose cover command");
-        if (dialog.ShowDialog() == true && fence.SetItemCover(item.Id, dialog.FileName))
+        if (ShowOpenFileDialogOnPrimary(dialog) == true && fence.SetItemCover(item.Id, dialog.FileName))
         {
             RequestSave();
         }
@@ -800,12 +923,9 @@ public partial class MainWindow : Window
         }
 
         CloseFenceMenu("rename command");
-        var dialog = new RenameFenceWindow(fence.Title)
-        {
-            Owner = this
-        };
+        var dialog = new RenameFenceWindow(fence.Title);
 
-        if (dialog.ShowDialog() == true)
+        if (ShowDialogOnPrimary(dialog) == true)
         {
             fence.Rename(dialog.FenceTitle);
             RequestSave();
@@ -846,19 +966,14 @@ public partial class MainWindow : Window
         var mainX = Canvas.GetLeft(FenceMenuPanel);
         var mainY = Canvas.GetTop(FenceMenuPanel);
         var subMenuHeight = parent.Children.Count * FenceSubMenuItemHeight + 2;
-        var desiredX = mainX + FenceMenuWidth;
-        if (desiredX + FenceSubMenuWidth + 8 > GetDesktopWidth())
-        {
-            desiredX = mainX - FenceSubMenuWidth;
-        }
-
-        var placement = FenceMenuPlacement.Clamp(
-            desiredX,
-            mainY + topOffset,
+        var placement = ScreenPlacementService.GetSubMenuPlacement(
+            mainX,
+            mainY,
+            FenceMenuWidth,
             FenceSubMenuWidth,
             subMenuHeight,
-            GetDesktopWidth(),
-            GetDesktopHeight());
+            topOffset,
+            GetCurrentWpfDesktopLayout());
         Canvas.SetLeft(FenceSubMenuPanel, placement.X);
         Canvas.SetTop(FenceSubMenuPanel, placement.Y);
         FenceSubMenuPanel.Visibility = Visibility.Visible;
@@ -1020,7 +1135,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                ShowFallbackItemMenu(item);
+                ShowFallbackItemMenu(item, screenPoint);
             }
 
             return;
@@ -1175,8 +1290,7 @@ public partial class MainWindow : Window
 
     private void DeleteSelectedItem(MainViewModel viewModel, FenceItemConfig item)
     {
-        var result = System.Windows.MessageBox.Show(
-            this,
+        var result = ShowPrimaryMessageBox(
             $"确定要删除“{item.DisplayName}”吗？\n\n该项目会被移入回收站。",
             "删除图标",
             MessageBoxButton.YesNo,
@@ -1394,12 +1508,9 @@ public partial class MainWindow : Window
 
     public void RenameItem(FenceItemConfig item)
     {
-        var dialog = new RenameItemWindow(item.DisplayName)
-        {
-            Owner = this
-        };
+        var dialog = new RenameItemWindow(item.DisplayName);
 
-        if (dialog.ShowDialog() != true)
+        if (ShowDialogOnPrimary(dialog) != true)
         {
             return;
         }
@@ -1409,7 +1520,7 @@ public partial class MainWindow : Window
         {
             if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
             {
-                System.Windows.MessageBox.Show(this, result.ErrorMessage, "重命名", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ShowPrimaryMessageBox(result.ErrorMessage, "重命名", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
 
             return;
@@ -1421,7 +1532,7 @@ public partial class MainWindow : Window
         ScheduleDesktopSync(result.NewPath);
     }
 
-    private void ShowFallbackItemMenu(FenceItemConfig item)
+    private void ShowFallbackItemMenu(FenceItemConfig item, System.Windows.Point screenPoint)
     {
         var menu = new ContextMenu();
         var labels = ShellFallbackMenuLabels.Create();
@@ -1429,7 +1540,12 @@ public partial class MainWindow : Window
         menu.Items.Add(CreateMenuItem(labels[1], () => RenameItem(item)));
         menu.Items.Add(CreateMenuItem(labels[2], () => OpenContainingFolder(item.Path)));
         menu.Items.Add(CreateMenuItem(labels[3], () => OpenProperties(item.Path)));
-        menu.Placement = PlacementMode.MousePoint;
+        var position = PointFromScreen(screenPoint);
+        var placement = ClampPopupToCurrentMonitor(position, 190, 136);
+        menu.PlacementTarget = this;
+        menu.Placement = PlacementMode.RelativePoint;
+        menu.HorizontalOffset = placement.X;
+        menu.VerticalOffset = placement.Y;
         menu.IsOpen = true;
     }
 

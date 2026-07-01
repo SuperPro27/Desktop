@@ -15,7 +15,7 @@ public sealed class VersionManagementTests
 
         var properties = LoadFirstPropertyGroup(propsPath);
         Assert.Equal("1.1.1", properties["VersionPrefix"]);
-        Assert.Equal("31", properties["VersionRevision"]);
+        Assert.Equal("32", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -36,7 +36,7 @@ public sealed class VersionManagementTests
         Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
         Assert.Contains("Expand-VersionProperty", script);
         Assert.Contains("Assert-FourPartVersion", script);
-        Assert.Contains("return \"1.1.1.31\"", script);
+        Assert.Contains("return \"1.1.1.32\"", script);
     }
 
     [Fact]

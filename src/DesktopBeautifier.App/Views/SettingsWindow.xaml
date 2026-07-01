@@ -4,7 +4,7 @@
         Title="设置"
         Width="360"
         SizeToContent="Height"
-        WindowStartupLocation="CenterScreen"
+        WindowStartupLocation="Manual"
         ResizeMode="NoResize"
         Background="#101215"
         Foreground="#F2FFFFFF"

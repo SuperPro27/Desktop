@@ -4,7 +4,7 @@
         Title="重命名"
         Width="340"
         SizeToContent="Height"
-        WindowStartupLocation="CenterOwner"
+        WindowStartupLocation="Manual"
         ResizeMode="NoResize">
     <Grid Margin="16">
         <Grid.RowDefinitions>

@@ -193,7 +193,7 @@ public partial class App : System.Windows.Application
                     window.RequestSave();
                 }, section);
                 _settingsWindow.Closed += (_, _) => _settingsWindow = null;
-                _settingsWindow.Show();
+                window.ShowWindowOnPrimary(_settingsWindow);
             });
         }
 
@@ -211,13 +211,13 @@ public partial class App : System.Windows.Application
         {
             Dispatcher.Invoke(() =>
             {
-                var result = Forms.MessageBox.Show(
+                var result = window.ShowPrimaryMessageBox(
                     "这会清空当前分区和虚拟桌面图标布局，并从真实桌面重新扫描图标。桌面文件不会被删除。是否继续？",
                     "恢复虚拟桌面默认",
-                    Forms.MessageBoxButtons.YesNo,
-                    Forms.MessageBoxIcon.Warning,
-                    Forms.MessageBoxDefaultButton.Button2);
-                if (result != Forms.DialogResult.Yes)
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning,
+                    MessageBoxResult.No);
+                if (result != MessageBoxResult.Yes)
                 {
                     return;
                 }

@@ -300,7 +300,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
         else
         {
-            ShowFallbackItemMenu(item, owner);
+            ShowFallbackItemMenu(item, owner, screenPoint);
         }
     }
 
@@ -428,8 +428,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
 
         var confirmation = FenceChromeButtonLabels.CreateDeleteFenceConfirmation();
-        var result = System.Windows.MessageBox.Show(
-            window,
+        var result = window.ShowPrimaryMessageBox(
             confirmation.Message,
             confirmation.Title,
             MessageBoxButton.YesNo,
@@ -444,7 +443,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         window.RequestSave();
     }
 
-    private void ShowFallbackItemMenu(FenceItemConfig item, MainWindow owner)
+    private void ShowFallbackItemMenu(FenceItemConfig item, MainWindow owner, System.Windows.Point screenPoint)
     {
         var menu = new ContextMenu();
         var labels = ShellFallbackMenuLabels.Create();
@@ -452,7 +451,12 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         menu.Items.Add(CreateMenuItem(labels[1], () => owner.RenameItem(item)));
         menu.Items.Add(CreateMenuItem(labels[2], () => OpenContainingFolder(item.Path)));
         menu.Items.Add(CreateMenuItem(labels[3], () => OpenProperties(item.Path)));
-        menu.Placement = PlacementMode.MousePoint;
+        var position = owner.PointFromScreen(screenPoint);
+        var placement = owner.ClampPopupToCurrentMonitor(position, 190, 136);
+        menu.PlacementTarget = owner;
+        menu.Placement = PlacementMode.RelativePoint;
+        menu.HorizontalOffset = placement.X;
+        menu.VerticalOffset = placement.Y;
         menu.IsOpen = true;
     }
 

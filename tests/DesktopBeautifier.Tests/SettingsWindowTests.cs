@@ -39,6 +39,19 @@ public sealed class SettingsWindowTests
     }
 
     [Fact]
+    public void Constructor_UsesManualStartupLocationForMultiMonitorPlacement()
+    {
+        RunOnStaThread(() =>
+        {
+            var window = new SettingsWindow(AppConfig.CreateDefault(), () => { });
+
+            Assert.Equal(WindowStartupLocation.Manual, window.WindowStartupLocation);
+
+            window.Close();
+        });
+    }
+
+    [Fact]
     public void Constructor_WhenTaskbarSectionRequested_HidesVisualSection()
     {
         RunOnStaThread(() =>
