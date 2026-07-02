@@ -301,7 +301,8 @@ public sealed class DesktopWindowLayer
             return false;
         }
 
-        if (candidate.ProcessName.Equals("DesktopBeautifier", StringComparison.OrdinalIgnoreCase))
+        _ = GetWindowThreadProcessId(candidate.Hwnd, out var processId);
+        if (processId == Environment.ProcessId)
         {
             return false;
         }
@@ -321,7 +322,6 @@ public sealed class DesktopWindowLayer
         EnumWindows((hwnd, _) =>
         {
             var className = GetWindowClassName(hwnd);
-            var processName = GetProcessName(hwnd);
             var width = 0;
             var height = 0;
             if (GetWindowRect(hwnd, out var rect))
@@ -333,7 +333,7 @@ public sealed class DesktopWindowLayer
             candidates.Add(new DesktopZOrderCandidate(
                 hwnd,
                 className,
-                processName,
+                string.Empty,
                 IsWindowVisible(hwnd),
                 width,
                 height));

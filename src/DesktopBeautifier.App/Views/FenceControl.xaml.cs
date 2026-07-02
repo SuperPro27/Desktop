@@ -17,6 +17,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     private System.Windows.Point _itemDragStart;
     private FenceItemConfig? _dragItem;
     private bool _suppressNextClick;
+    private System.DateTime _lastResizeTrigger = System.DateTime.MinValue;
 
     public FenceControl()
     {
@@ -41,9 +42,16 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
         System.Windows.Input.MouseEventHandler? move = null;
         MouseButtonEventHandler? up = null;
-
+        System.DateTime lastTrigger = System.DateTime.MinValue;
         move = (_, args) =>
         {
+            var now = System.DateTime.UtcNow;
+            if ((now - lastTrigger).TotalMilliseconds < 8.3)
+            {
+                return;
+            }
+            lastTrigger = now;
+
             var current = args.GetPosition(window);
             window.SetFenceBounds(
                 fence,
@@ -389,6 +397,13 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
     private void OnResizeDragDelta(object sender, DragDeltaEventArgs e)
     {
+        var now = System.DateTime.UtcNow;
+        if ((now - _lastResizeTrigger).TotalMilliseconds < 8.3)
+        {
+            return;
+        }
+        _lastResizeTrigger = now;
+
         if (DataContext is FenceViewModel fence)
         {
             var window = Window.GetWindow(this) as MainWindow;

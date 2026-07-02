@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private bool _isDesktopDragSurfaceActive;
     private bool _desktopKeyboardSessionActive;
     private bool _hasWarmedFenceMenu;
+    private System.DateTime _lastIconDragOverTrigger = System.DateTime.MinValue;
     private const double FenceMenuWidth = 180;
     private const double FenceMenuHeight = 180;
     private const double FenceSubMenuWidth = 150;
@@ -527,6 +528,19 @@ public partial class MainWindow : Window
 
         e.Effects = System.Windows.DragDropEffects.Move;
         e.Handled = true;
+
+        var now = System.DateTime.UtcNow;
+        if ((now - _lastIconDragOverTrigger).TotalMilliseconds < 8.3)
+        {
+            return;
+        }
+        _lastIconDragOverTrigger = now;
+
+        if (DataContext is MainViewModel viewModel && TryGetDraggedVirtualDesktopItem(e, out var virtualItemId))
+        {
+            var dropBounds = GetDesktopIconDropBounds(e);
+            viewModel.MoveDesktopItem(virtualItemId, dropBounds);
+        }
     }
 
     private void HandleDesktopSurfaceDrop(System.Windows.DragEventArgs e)
