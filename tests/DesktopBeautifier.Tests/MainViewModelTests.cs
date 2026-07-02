@@ -1318,4 +1318,39 @@ public sealed class MainViewModelTests
         Assert.Equal(468, vm.DesktopItems[4].CanvasX);
         Assert.Equal(28, vm.DesktopItems[4].CanvasY);
     }
+
+    [Fact]
+    public void SetFenceBounds_ResizeMode_FiresPropertyChangedForWidthAndHeight()
+    {
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "a", MonitorId = "primary", X = 100, Y = 100, Width = 360, Height = 160 }
+            ]
+        };
+        var vm = new MainViewModel(config);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 500, 400, 1)
+        ]);
+        vm.ApplyDesktopLayout(layout);
+
+        var propertyChanges = new System.Collections.Generic.List<string>();
+        vm.Fences[0].PropertyChanged += (sender, e) =>
+        {
+            if (e.PropertyName != null)
+            {
+                propertyChanges.Add(e.PropertyName);
+            }
+        };
+
+        vm.SetFenceBounds(vm.Fences[0], 100, 100, 380, 180, 500, 400, snapMode: FenceSnapMode.Resize);
+
+        Assert.Contains("Width", propertyChanges);
+        Assert.Contains("Height", propertyChanges);
+        Assert.Equal(380, vm.Fences[0].Width);
+        Assert.Equal(180, vm.Fences[0].Height);
+    }
 }
+

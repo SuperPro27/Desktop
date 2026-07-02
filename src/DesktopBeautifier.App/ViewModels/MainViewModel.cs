@@ -462,10 +462,23 @@ public sealed class MainViewModel
         fence.VisualState.IsSnapHighlighted = enableSnap && BoundsDiffer(requestedBounds, bounds);
         if (_desktopLayout is not null && config is not null)
         {
-            MonitorLayoutService.SaveCanvasBounds(config, bounds, _desktopLayout);
-            var canvasBounds = MonitorLayoutService.ToCanvasBounds(config, _desktopLayout);
-            fence.SetCanvasBounds(canvasBounds);
-            changed |= BoundsDiffer(bounds, canvasBounds);
+            if (snapMode == FenceSnapMode.Resize)
+            {
+                var currentMonitor = _desktopLayout.FindWorkArea(config.MonitorId) ?? _desktopLayout.FindPrimaryWorkArea();
+                var monitorCanvasBounds = ToCanvasWorkArea(currentMonitor, _desktopLayout);
+                var relativeBounds = ToLocalBounds(bounds, monitorCanvasBounds);
+                
+                fence.X = relativeBounds.X;
+                fence.Y = relativeBounds.Y;
+                fence.SetCanvasBounds(bounds);
+            }
+            else
+            {
+                MonitorLayoutService.SaveCanvasBounds(config, bounds, _desktopLayout);
+                var canvasBounds = MonitorLayoutService.ToCanvasBounds(config, _desktopLayout);
+                fence.SetCanvasBounds(canvasBounds);
+                changed |= BoundsDiffer(bounds, canvasBounds);
+            }
         }
         else
         {
