@@ -3,5 +3,13 @@ obj/
 .vs/
 .worktrees/
 .learnings/
-publish/DesktopBeautifier-win-x64/
-publish/installer/
+publish/
+native/TaskbarTap/generated/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.exp
+*.lib
+*.res
+*.tlb

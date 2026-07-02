@@ -66,16 +66,10 @@ public partial class App : System.Windows.Application
             await store.SaveAsync(config);
         }
 
-        EnsureDefaultItems(config);
-        var migrated = MigrateDesktopTakeoverConfig(config);
         WriteStartupTrace("Scan desktop");
         var desktopScanner = DesktopScanner.CreateDefault();
         var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, desktopScanner.Scan()).ToList();
         WriteStartupTrace($"Desktop scan completed count={desktopItems.Count}");
-        if (migrated)
-        {
-            await store.SaveAsync(config);
-        }
 
         WriteStartupTrace("Create MainWindow");
         var viewModel = new MainViewModel(config, desktopItems);
@@ -127,49 +121,6 @@ public partial class App : System.Windows.Application
         _appIcon?.Dispose();
         _singleInstanceGuard?.Dispose();
         base.OnExit(e);
-    }
-
-    private static void EnsureDefaultItems(AppConfig config)
-    {
-        if (config.Fences.Count == 0)
-        {
-            config.Fences.Add(new FenceConfig
-            {
-                Id = "default",
-                Title = "榛樿鍒嗗尯"
-            });
-        }
-    }
-
-    private static bool MigrateDesktopTakeoverConfig(AppConfig config)
-    {
-        var changed = false;
-        if (config.Version >= 2)
-        {
-            if (config.Version < 3)
-            {
-                config.Version = 3;
-                return true;
-            }
-
-            return false;
-        }
-
-        config.Version = 2;
-        config.HideNativeDesktopIcons = true;
-        if (config.Fences.Count > 0)
-        {
-            config.Fences[0].Items.Clear();
-        }
-
-        changed = true;
-        if (config.Version < 3)
-        {
-            config.Version = 3;
-            changed = true;
-        }
-
-        return changed;
     }
 
     private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config, DesktopScanner desktopScanner)

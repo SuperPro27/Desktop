@@ -38,7 +38,13 @@ public sealed class ConfigStore
 
         try
         {
-            return await LoadFromPathAsync(_configPath, cancellationToken);
+            var result = await LoadFromPathAsync(_configPath, cancellationToken);
+            if (result.Migrated)
+            {
+                await SaveAsync(result.Config, cancellationToken);
+            }
+
+            return result.Config;
         }
         catch (Exception ex) when (ex is IOException or JsonException or NotSupportedException)
         {
@@ -47,9 +53,9 @@ public sealed class ConfigStore
             {
                 try
                 {
-                    var backupConfig = await LoadFromPathAsync(backupPath, cancellationToken);
-                    File.Copy(backupPath, _configPath, overwrite: true);
-                    return backupConfig;
+                    var result = await LoadFromPathAsync(backupPath, cancellationToken);
+                    await SaveAsync(result.Config, cancellationToken);
+                    return result.Config;
                 }
                 catch (Exception backupEx) when (backupEx is IOException or JsonException or NotSupportedException)
                 {
@@ -85,11 +91,13 @@ public sealed class ConfigStore
         }
     }
 
-    private async Task<AppConfig> LoadFromPathAsync(string path, CancellationToken cancellationToken)
+    private async Task<(AppConfig Config, bool Migrated)> LoadFromPathAsync(string path, CancellationToken cancellationToken)
     {
         await using var stream = File.OpenRead(path);
         var config = await JsonSerializer.DeserializeAsync<AppConfig>(stream, JsonOptions, cancellationToken);
-        return config ?? AppConfig.CreateDefault();
+        config ??= AppConfig.CreateDefault();
+        var migrated = AppConfigMigrator.Migrate(config);
+        return (config, migrated);
     }
 
     private string GetBackupPath()

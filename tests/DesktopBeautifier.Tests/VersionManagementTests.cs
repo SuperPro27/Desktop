@@ -14,8 +14,8 @@ public sealed class VersionManagementTests
         Assert.True(File.Exists(propsPath), "根目录必须存在 Directory.Build.props 作为产品版本单一来源。");
 
         var properties = LoadFirstPropertyGroup(propsPath);
-        Assert.Equal("1.1.1", properties["VersionPrefix"]);
-        Assert.Equal("32", properties["VersionRevision"]);
+        Assert.Equal("1.1.2", properties["VersionPrefix"]);
+        Assert.Equal("2", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -36,7 +36,7 @@ public sealed class VersionManagementTests
         Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
         Assert.Contains("Expand-VersionProperty", script);
         Assert.Contains("Assert-FourPartVersion", script);
-        Assert.Contains("return \"1.1.1.32\"", script);
+        Assert.Contains("return \"1.1.2.2\"", script);
     }
 
     [Fact]

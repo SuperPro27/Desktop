@@ -126,6 +126,45 @@ public sealed class ConfigStoreTests
     }
 
     [Fact]
+    public async Task LoadAsync_WhenConfigVersionIsOld_MigratesAndPersistsCurrentVersion()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(path, """
+        {
+          "version": 2,
+          "theme": {},
+          "hideNativeDesktopIcons": false,
+          "startWithWindows": false,
+          "fences": [
+            {
+              "id": "default",
+              "title": "旧分区",
+              "items": [
+                {
+                  "id": "item-1",
+                  "kind": "file",
+                  "path": "C:/Temp/readme.txt",
+                  "displayName": "readme.txt"
+                }
+              ]
+            }
+          ]
+        }
+        """);
+        var store = new ConfigStore(path);
+
+        var config = await store.LoadAsync();
+        var persisted = await File.ReadAllTextAsync(path);
+
+        Assert.Equal(AppConfigMigrator.CurrentVersion, config.Version);
+        Assert.Contains("\"version\": 3", persisted);
+        Assert.False(config.HideNativeDesktopIcons);
+        Assert.Single(config.Fences[0].Items);
+    }
+
+    [Fact]
     public async Task LoadAsync_WhenConfigIsCorrupt_RestoresLastValidBackup()
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));

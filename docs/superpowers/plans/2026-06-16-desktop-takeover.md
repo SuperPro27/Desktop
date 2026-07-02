@@ -1,111 +1,115 @@
-# Desktop Takeover Implementation Plan
+# 桌面接管基础能力实现计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **给智能代理执行者：** 必需子技能：使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans` 按任务逐项实现。步骤使用复选框语法跟踪。
 
-**Goal:** 实现启动同步桌面图标、隐藏/恢复原生桌面图标、分区内手动排序。
+**目标：** 实现启动同步桌面图标、隐藏/恢复原生桌面图标、分区内手动排序。
 
-**Architecture:** 使用现有 `DesktopScanner` 负责枚举桌面文件，新增同步服务把扫描结果并入配置。新增 Win32 服务只控制 Explorer 桌面图标列表视图可见性，不移动文件。分区内排序放在 `FenceViewModel`，UI 只负责传递拖拽来源和目标位置。
+**架构：** 使用现有 `DesktopScanner` 负责枚举桌面文件，新增同步服务把扫描结果并入配置。新增 Win32 服务只控制 Explorer 桌面图标列表视图可见性，不移动文件。分区内排序放在 `FenceViewModel`，UI 只负责传递拖拽来源和目标位置。
 
-**Tech Stack:** .NET 8, WPF, xUnit, Win32 P/Invoke.
+**技术栈：** `.NET 8`、`WPF`、`xUnit`、Win32 P/Invoke。
 
 ---
 
-### Task 1: 启动桌面同步
+## 任务 1：启动桌面同步
 
-**Files:**
-- Create: `src/DesktopBeautifier.App/Services/DesktopSyncService.cs`
-- Modify: `src/DesktopBeautifier.App/App.xaml.cs`
-- Modify: `tests/DesktopBeautifier.Tests/MainViewModelTests.cs`
+**文件：**
 
-- [ ] **Step 1: Write failing tests**
+- 新建：`src/DesktopBeautifier.App/Services/DesktopSyncService.cs`
+- 修改：`src/DesktopBeautifier.App/App.xaml.cs`
+- 修改：`tests/DesktopBeautifier.Tests/MainViewModelTests.cs`
 
-Add tests proving missing desktop items are appended and existing paths are not duplicated.
+- [ ] **步骤 1：编写失败测试**
 
-- [ ] **Step 2: Run tests to verify failure**
+新增测试，证明缺失的桌面项目会被追加，已有路径不会重复添加。
 
-Run: `dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj --filter FullyQualifiedName~MainViewModelTests`
+- [ ] **步骤 2：运行测试并确认失败**
 
-- [ ] **Step 3: Implement sync service**
+运行：`dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj --filter FullyQualifiedName~MainViewModelTests`
 
-Create `DesktopSyncService.SyncIntoDefaultFence(AppConfig config, IEnumerable<FenceItemConfig> desktopItems)` and call it from startup after config load.
+- [ ] **步骤 3：实现同步服务**
 
-- [ ] **Step 4: Verify**
+创建 `DesktopSyncService.SyncIntoDefaultFence(AppConfig config, IEnumerable<FenceItemConfig> desktopItems)`，并在配置加载后的启动流程中调用。
 
-Run: `dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj --filter FullyQualifiedName~MainViewModelTests`
+- [ ] **步骤 4：验证**
 
-### Task 2: 隐藏和恢复桌面原生图标
+运行：`dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj --filter FullyQualifiedName~MainViewModelTests`
 
-**Files:**
-- Create: `src/DesktopBeautifier.App/Services/DesktopIconVisibilityService.cs`
-- Modify: `src/DesktopBeautifier.App/Models/AppConfig.cs`
-- Modify: `src/DesktopBeautifier.App/App.xaml.cs`
-- Test: build verification
+## 任务 2：隐藏和恢复桌面原生图标
 
-- [ ] **Step 1: Add config state**
+**文件：**
 
-Add `HideNativeDesktopIcons` to `AppConfig`.
+- 新建：`src/DesktopBeautifier.App/Services/DesktopIconVisibilityService.cs`
+- 修改：`src/DesktopBeautifier.App/Models/AppConfig.cs`
+- 修改：`src/DesktopBeautifier.App/App.xaml.cs`
+- 验证：构建检查
 
-- [ ] **Step 2: Implement Win32 visibility service**
+- [ ] **步骤 1：新增配置状态**
 
-Find the desktop `SysListView32` under `Progman` or `WorkerW`, then call `ShowWindow`.
+在 `AppConfig` 中新增 `HideNativeDesktopIcons`。
 
-- [ ] **Step 3: Wire tray menu**
+- [ ] **步骤 2：实现 Win32 可见性服务**
 
-Add tray check item “隐藏桌面图标”. On toggle, apply visibility and save config.
+在 `Progman` 或 `WorkerW` 下找到桌面 `SysListView32`，然后调用 `ShowWindow` 切换可见性。
 
-- [ ] **Step 4: Restore on exit**
+- [ ] **步骤 3：接入托盘菜单**
 
-On application exit, call service to show native desktop icons.
+新增托盘勾选项“隐藏桌面图标”。切换时应用可见性并保存配置。
 
-- [ ] **Step 5: Verify**
+- [ ] **步骤 4：退出时恢复**
 
-Run: `dotnet build src/DesktopBeautifier.App/DesktopBeautifier.App.csproj`.
+应用退出时调用服务恢复原生桌面图标显示。
 
-### Task 3: 分区内手动排序
+- [ ] **步骤 5：验证**
 
-**Files:**
-- Modify: `src/DesktopBeautifier.App/ViewModels/FenceViewModel.cs`
-- Modify: `src/DesktopBeautifier.App/Views/FenceControl.xaml`
-- Modify: `src/DesktopBeautifier.App/Views/FenceControl.xaml.cs`
-- Modify: `tests/DesktopBeautifier.Tests/FenceViewModelTests.cs`
+运行：`dotnet build src/DesktopBeautifier.App/DesktopBeautifier.App.csproj`
 
-- [ ] **Step 1: Write failing tests**
+## 任务 3：分区内手动排序
 
-Add tests for moving an item before another item in manual mode and ignoring manual reorder in automatic sort mode.
+**文件：**
 
-- [ ] **Step 2: Run tests to verify failure**
+- 修改：`src/DesktopBeautifier.App/ViewModels/FenceViewModel.cs`
+- 修改：`src/DesktopBeautifier.App/Views/FenceControl.xaml`
+- 修改：`src/DesktopBeautifier.App/Views/FenceControl.xaml.cs`
+- 修改：`tests/DesktopBeautifier.Tests/FenceViewModelTests.cs`
 
-Run: `dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj --filter FullyQualifiedName~FenceViewModelTests`
+- [ ] **步骤 1：编写失败测试**
 
-- [ ] **Step 3: Implement ViewModel reorder**
+新增测试，覆盖手动模式下把项目移动到另一个项目之前，以及自动排序模式下忽略手动重排。
 
-Add `MoveItemBefore(string itemId, string? beforeItemId)`.
+- [ ] **步骤 2：运行测试并确认失败**
 
-- [ ] **Step 4: Wire UI drag/drop**
+运行：`dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj --filter FullyQualifiedName~FenceViewModelTests`
 
-Set item containers to allow drop. Same-fence drop calls `MoveItemBefore`; cross-fence drop keeps existing move behavior.
+- [ ] **步骤 3：实现 ViewModel 重排**
 
-- [ ] **Step 5: Verify**
+新增 `MoveItemBefore(string itemId, string? beforeItemId)`。
 
-Run targeted tests, then full test suite.
+- [ ] **步骤 4：接入 UI 拖放**
 
-### Task 4: Final verification and commit
+允许项目容器接收 drop。同分区 drop 调用 `MoveItemBefore`，跨分区 drop 保持已有移动行为。
 
-**Files:**
-- All modified files
+- [ ] **步骤 5：验证**
 
-- [ ] **Step 1: Build**
+先运行目标测试，再运行完整测试套件。
 
-Run: `dotnet build src/DesktopBeautifier.App/DesktopBeautifier.App.csproj`
+## 任务 4：最终验证和提交
 
-- [ ] **Step 2: Test**
+**文件：**
 
-Run: `dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj`
+- 本轮所有修改文件
 
-- [ ] **Step 3: Inspect diff**
+- [ ] **步骤 1：构建**
 
-Run: `git status --short`, `git diff --check`, and `git diff --stat`.
+运行：`dotnet build src/DesktopBeautifier.App/DesktopBeautifier.App.csproj`
 
-- [ ] **Step 4: Commit**
+- [ ] **步骤 2：测试**
 
-Commit with message: `feat: add desktop takeover basics`.
+运行：`dotnet test tests/DesktopBeautifier.Tests/DesktopBeautifier.Tests.csproj`
+
+- [ ] **步骤 3：检查差异**
+
+运行：`git status --short`、`git diff --check` 和 `git diff --stat`。
+
+- [ ] **步骤 4：提交**
+
+提交信息：`feat: add desktop takeover basics`。

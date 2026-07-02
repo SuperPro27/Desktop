@@ -1,6 +1,6 @@
 # 分区右键菜单实现计划
 
-> **给 agentic workers:** 必需子技能：使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans` 按任务逐项实现。步骤使用复选框语法跟踪。
+> **给智能代理执行者：** 必需子技能：使用 `superpowers:subagent-driven-development`（推荐）或 `superpowers:executing-plans` 按任务逐项实现。步骤使用复选框语法跟踪。
 
 **目标：** 实现分区右键菜单、图标显示设置、排序方式、分区新建/重命名/删除，并让图标右键尽量调用 Windows 原生 Shell 菜单。
 

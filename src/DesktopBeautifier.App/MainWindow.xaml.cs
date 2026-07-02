@@ -955,7 +955,7 @@ public partial class MainWindow : Window
         {
             var button = new System.Windows.Controls.Button
             {
-                Content = GetFenceMenuLabel(child),
+                Content = FenceMenuCommandService.GetLabel(child, _activeFenceMenuFence),
                 Style = (Style)Resources["FenceMenuButtonStyle"],
                 Tag = child.Kind
             };
@@ -997,56 +997,9 @@ public partial class MainWindow : Window
         }
 
         CloseFenceMenu($"menu command {kind}");
-        switch (kind)
+        if (FenceMenuCommandService.TryApply(kind, fence))
         {
-            case FenceMenuItemKind.IconSmall:
-                fence.SetIconSize("small");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.IconMedium:
-                fence.SetIconSize("medium");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.IconLarge:
-                fence.SetIconSize("large");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.ToggleLabels:
-                fence.ToggleShowLabels();
-                RequestSave();
-                break;
-            case FenceMenuItemKind.ViewGrid:
-                fence.SetViewMode("grid");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.ViewCompact:
-                fence.SetViewMode("compact");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.ViewCoverCard:
-                fence.SetViewMode("cover-card");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.ViewWideCard:
-                fence.SetViewMode("wide-card");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.SortManual:
-                fence.SetSortMode("manual");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.SortName:
-                fence.SetSortMode("name");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.SortType:
-                fence.SetSortMode("type");
-                RequestSave();
-                break;
-            case FenceMenuItemKind.SortModifiedTime:
-                fence.SetSortMode("modifiedTime");
-                RequestSave();
-                break;
+            RequestSave();
         }
     }
 
@@ -1054,32 +1007,6 @@ public partial class MainWindow : Window
     {
         FenceRenameButton.Content = "重命名";
         FenceNewButton.Content = "新建分区";
-    }
-
-    private string GetFenceMenuLabel(FenceMenuItemModel item)
-    {
-        if (_activeFenceMenuFence is not { } fence)
-        {
-            return item.Label;
-        }
-
-        var isChecked = item.Kind switch
-        {
-            FenceMenuItemKind.IconSmall => fence.IconSize == "small",
-            FenceMenuItemKind.IconMedium => fence.IconSize == "medium",
-            FenceMenuItemKind.IconLarge => fence.IconSize == "large",
-            FenceMenuItemKind.ToggleLabels => fence.ShowLabels,
-            FenceMenuItemKind.ViewGrid => fence.ViewMode == "grid",
-            FenceMenuItemKind.ViewCompact => fence.ViewMode == "compact",
-            FenceMenuItemKind.ViewCoverCard => fence.ViewMode == "cover-card",
-            FenceMenuItemKind.ViewWideCard => fence.ViewMode == "wide-card",
-            FenceMenuItemKind.SortManual => fence.SortMode == "manual",
-            FenceMenuItemKind.SortName => fence.SortMode == "name",
-            FenceMenuItemKind.SortType => fence.SortMode == "type",
-            FenceMenuItemKind.SortModifiedTime => fence.SortMode == "modifiedTime",
-            _ => false
-        };
-        return isChecked ? $"✓ {item.Label}" : $"   {item.Label}";
     }
 
     private void CloseFenceMenu(string reason = "unknown")
