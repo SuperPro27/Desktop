@@ -346,7 +346,14 @@ public sealed class MainViewModel
     public bool ApplyDesktopLayout(DesktopLayout layout)
     {
         _desktopLayout = layout;
-        var changed = IsMonitorLayoutChanged(layout);
+        if (IsTemporaryMonitorDowngrade(layout))
+        {
+            ApplyRuntimeDesktopLayout(layout);
+            return false;
+        }
+
+        var changed = RemapSavedSingleMonitorPrimary(layout);
+        changed |= IsMonitorLayoutChanged(layout);
         MonitorLayoutService.CopyToConfig(layout, _config.MonitorLayout);
 
         foreach (var fence in Fences)
@@ -467,6 +474,70 @@ public sealed class MainViewModel
             fence.X = bounds.X;
             fence.Y = bounds.Y;
             fence.SetCanvasBounds(bounds);
+        }
+
+        return changed;
+    }
+
+    private bool IsTemporaryMonitorDowngrade(DesktopLayout layout)
+    {
+        return _config.MonitorLayout.WorkAreas.Count > layout.WorkAreas.Count;
+    }
+
+    private void ApplyRuntimeDesktopLayout(DesktopLayout layout)
+    {
+        foreach (var fence in Fences)
+        {
+            if (FindFenceConfig(fence) is { } config)
+            {
+                fence.SetCanvasBounds(MonitorLayoutService.ToCanvasBounds(config, layout));
+            }
+        }
+
+        for (var index = 0; index < DesktopItems.Count; index++)
+        {
+            ApplyRuntimeDesktopItemLayout(DesktopItems[index], index);
+        }
+    }
+
+    private void ApplyRuntimeDesktopItemLayout(FenceItemConfig item, int index)
+    {
+        var layout = FindDesktopItemLayout(item.Path) ?? CreateDefaultDesktopItemLayout(item.Path, index);
+        item.MonitorId = layout.MonitorId;
+        item.X = layout.X;
+        item.Y = layout.Y;
+        item.Width = layout.Width;
+        item.Height = layout.Height;
+        var canvasBounds = MonitorLayoutService.ToCanvasBounds(CreateLayoutFence(layout), _desktopLayout!);
+        item.CanvasX = canvasBounds.X;
+        item.CanvasY = canvasBounds.Y;
+    }
+
+    private bool RemapSavedSingleMonitorPrimary(DesktopLayout layout)
+    {
+        var savedLayout = _config.MonitorLayout;
+        if (savedLayout.WorkAreas.Count != 1 ||
+            layout.WorkAreas.Count <= 1 ||
+            string.Equals(savedLayout.PrimaryMonitorId, layout.PrimaryMonitorId, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var savedMonitorId = savedLayout.PrimaryMonitorId;
+        var currentPrimaryId = layout.PrimaryMonitorId;
+        var changed = false;
+        foreach (var fence in _config.Fences.Where(fence =>
+            string.Equals(fence.MonitorId, savedMonitorId, StringComparison.OrdinalIgnoreCase)))
+        {
+            fence.MonitorId = currentPrimaryId;
+            changed = true;
+        }
+
+        foreach (var itemLayout in _config.DesktopItemLayouts.Where(item =>
+            string.Equals(item.MonitorId, savedMonitorId, StringComparison.OrdinalIgnoreCase)))
+        {
+            itemLayout.MonitorId = currentPrimaryId;
+            changed = true;
         }
 
         return changed;

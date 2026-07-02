@@ -23,9 +23,11 @@ public partial class App : System.Windows.Application
     private readonly StartupLaunchService _startupLaunch = StartupLaunchService.CreateDefault();
     private readonly DesktopIconRecoveryController _desktopIconRecovery;
     private readonly DispatcherTimer _desktopIconRecoveryTimer;
+    private readonly DesktopIconCrashRecoveryLauncher _desktopIconCrashRecoveryLauncher = new();
     private SystemEffectsController? _systemEffectsController;
     private TaskbarWindowChangeMonitor? _taskbarWindowChangeMonitor;
     private TaskbarDynamicStateChangeMonitor? _taskbarDynamicStateChangeMonitor;
+    private bool _desktopIconCrashRecoveryStarted;
 
     public App()
     {
@@ -40,6 +42,13 @@ public partial class App : System.Windows.Application
     protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (DesktopIconCrashRecoveryCommand.TryParse(e.Args, out var recoveryCommand))
+        {
+            new DesktopIconCrashRecoveryRunner(_desktopIconVisibility).Run(recoveryCommand);
+            Shutdown();
+            return;
+        }
+
         WriteStartupTrace("OnStartup begin");
         _singleInstanceGuard = SingleInstanceGuard.TryAcquire(SingleInstanceName);
         WriteStartupTrace($"SingleInstance ownership={_singleInstanceGuard.HasOwnership}");
@@ -281,13 +290,27 @@ public partial class App : System.Windows.Application
         if (_desktopIconVisibility.TrySetVisible(false))
         {
             _desktopIconSessionGuard.MarkHidden();
+            EnsureDesktopIconCrashRecoveryStarted();
         }
+    }
+
+    private void EnsureDesktopIconCrashRecoveryStarted()
+    {
+        if (_desktopIconCrashRecoveryStarted)
+        {
+            return;
+        }
+
+        _desktopIconCrashRecoveryStarted = _desktopIconCrashRecoveryLauncher.Start(
+            Environment.ProcessId,
+            _desktopIconSessionGuard.StatePath);
     }
 
     private void RestoreNativeDesktopIcons()
     {
         _desktopIconRecovery.Disable();
         _desktopIconRecoveryTimer.Stop();
+        _desktopIconCrashRecoveryStarted = false;
         try
         {
             _desktopIconVisibility.TrySetVisible(true);

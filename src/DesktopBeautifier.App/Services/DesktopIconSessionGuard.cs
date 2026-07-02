@@ -19,6 +19,8 @@ public sealed class DesktopIconSessionGuard
 
     public bool HasOpenSession => File.Exists(_statePath);
 
+    public string StatePath => _statePath;
+
     public void MarkHidden()
     {
         try

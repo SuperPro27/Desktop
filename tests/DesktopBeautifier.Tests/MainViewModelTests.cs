@@ -635,6 +635,124 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void ApplyDesktopLayout_WhenCurrentLayoutHasFewerMonitors_DoesNotPersistTemporaryLayout()
+    {
+        var config = new AppConfig
+        {
+            MonitorLayout = new MonitorLayoutConfig
+            {
+                PrimaryMonitorId = "primary",
+                WorkAreas =
+                [
+                    new MonitorWorkAreaConfig { MonitorId = "left", X = -1280, Y = 0, Width = 1280, Height = 984 },
+                    new MonitorWorkAreaConfig { MonitorId = "primary", X = 0, Y = 0, Width = 1920, Height = 1032 },
+                    new MonitorWorkAreaConfig { MonitorId = "right", X = 1920, Y = 0, Width = 1280, Height = 984 }
+                ]
+            },
+            Fences =
+            [
+                new FenceConfig
+                {
+                    MonitorId = "primary",
+                    X = 80,
+                    Y = 60,
+                    Width = 360,
+                    Height = 240
+                }
+            ]
+        };
+        var vm = new MainViewModel(
+            config,
+            [
+                new FenceItemConfig
+                {
+                    Path = "C:/Users/name/Desktop/NewApp.lnk",
+                    DisplayName = "NewApp",
+                    Kind = "file"
+                }
+            ]);
+        var temporaryLayout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", true, 0, 0, 1280, 984, 1)
+        ]);
+
+        var changed = vm.ApplyDesktopLayout(temporaryLayout);
+
+        Assert.False(changed);
+        Assert.Equal("primary", config.MonitorLayout.PrimaryMonitorId);
+        Assert.Equal(3, config.MonitorLayout.WorkAreas.Count);
+        Assert.Equal("primary", config.Fences[0].MonitorId);
+        Assert.Equal(80, config.Fences[0].X);
+        Assert.Equal(80, vm.Fences[0].CanvasX);
+        Assert.Empty(config.DesktopItemLayouts);
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_WhenSavedSingleScreenExpandsToNewPrimary_RemapsSavedPrimaryToCurrentPrimary()
+    {
+        var config = new AppConfig
+        {
+            MonitorLayout = new MonitorLayoutConfig
+            {
+                PrimaryMonitorId = "left",
+                WorkAreas =
+                [
+                    new MonitorWorkAreaConfig { MonitorId = "left", X = 0, Y = 0, Width = 1280, Height = 984 }
+                ]
+            },
+            Fences =
+            [
+                new FenceConfig
+                {
+                    MonitorId = "left",
+                    X = 80,
+                    Y = 60,
+                    Width = 360,
+                    Height = 240
+                }
+            ],
+            DesktopItemLayouts =
+            [
+                new DesktopItemLayoutConfig
+                {
+                    Path = "C:/Users/name/Desktop/App.lnk",
+                    MonitorId = "left",
+                    X = 28,
+                    Y = 28,
+                    Width = 86,
+                    Height = 100
+                }
+            ]
+        };
+        var vm = new MainViewModel(
+            config,
+            [
+                new FenceItemConfig
+                {
+                    Path = "C:/Users/name/Desktop/App.lnk",
+                    DisplayName = "App",
+                    Kind = "file"
+                }
+            ]);
+        var fullLayout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", false, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1032, 1),
+            new MonitorWorkArea("right", false, 1920, 0, 1280, 984, 1)
+        ]);
+
+        var changed = vm.ApplyDesktopLayout(fullLayout);
+
+        Assert.True(changed);
+        Assert.Equal("primary", config.MonitorLayout.PrimaryMonitorId);
+        Assert.Equal("primary", config.Fences[0].MonitorId);
+        Assert.Equal(80, config.Fences[0].X);
+        Assert.Equal(1360, vm.Fences[0].CanvasX);
+        Assert.Equal("primary", config.DesktopItemLayouts[0].MonitorId);
+        Assert.Equal(1308, vm.DesktopItems[0].CanvasX);
+    }
+
+    [Fact]
     public void ApplyDesktopLayout_WhenLegacyFenceBoundsAreInvalid_RepairsToVisiblePrimaryArea()
     {
         var fenceConfig = new FenceConfig
