@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <VersionPrefix>1.1.2</VersionPrefix>
-    <VersionRevision>7</VersionRevision>
+    <VersionRevision>8</VersionRevision>
     <ProductVersion>$(VersionPrefix).$(VersionRevision)</ProductVersion>
     <Version>$(ProductVersion)</Version>
     <AssemblyVersion>$(ProductVersion)</AssemblyVersion>

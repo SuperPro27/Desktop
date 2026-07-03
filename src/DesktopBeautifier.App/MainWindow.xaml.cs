@@ -46,6 +46,8 @@ public partial class MainWindow : Window
     private bool _desktopKeyboardSessionActive;
     private bool _hasWarmedFenceMenu;
     private System.DateTime _lastIconDragOverTrigger = System.DateTime.MinValue;
+    private volatile bool _hasSelectedItem;
+    private volatile bool _isFenceMenuVisible;
     private const double FenceMenuWidth = 180;
     private const double FenceMenuHeight = 180;
     private const double FenceSubMenuWidth = 150;
@@ -288,6 +290,7 @@ public partial class MainWindow : Window
 
         PrepareFenceMenu(fence, position);
         FenceMenuOverlay.Visibility = Visibility.Visible;
+        _isFenceMenuVisible = true;
         if (FenceInteractionPolicy.ShouldUseGlobalHooksForFenceMenu())
         {
             StartFenceMenuDismissHook();
@@ -618,6 +621,16 @@ public partial class MainWindow : Window
 
         WriteLayerTrace(_desktopWindowLayer.LastStatus);
         _desktopLayerMaintenanceTimer?.Start();
+
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.SelectionChanged += () =>
+            {
+                _hasSelectedItem = viewModel.GetSelectedItem() is not null;
+            };
+            _hasSelectedItem = viewModel.GetSelectedItem() is not null;
+        }
+        _isFenceMenuVisible = FenceMenuOverlay.Visibility == Visibility.Visible;
     }
 
     private void ApplyCurrentDesktopLayout()
@@ -1033,6 +1046,7 @@ public partial class MainWindow : Window
         _fenceMenuMouseHook?.Dispose();
         _fenceMenuMouseHook = null;
         FenceMenuOverlay.Visibility = Visibility.Collapsed;
+        _isFenceMenuVisible = false;
         FenceSubMenuPanel.Visibility = Visibility.Collapsed;
         FenceSubMenuItems.Children.Clear();
         _activeFenceMenuFence = null;
@@ -1344,8 +1358,12 @@ public partial class MainWindow : Window
             return false;
         }
 
-        var shouldHandle = false;
-        Dispatcher.Invoke(() => shouldHandle = ShouldHandleKeyboardCommand(command));
+        var shouldHandle = DesktopKeyboardCapturePolicy.ShouldHandleCommand(
+            _desktopKeyboardSessionActive,
+            _hasSelectedItem,
+            _isFenceMenuVisible,
+            command);
+
         if (!shouldHandle)
         {
             return false;

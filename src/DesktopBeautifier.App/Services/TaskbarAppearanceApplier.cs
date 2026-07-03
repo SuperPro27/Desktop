@@ -277,36 +277,52 @@ public sealed class TaskbarAppearanceApplier
 
         try
         {
-            using var process = new Process();
-            process.StartInfo = new ProcessStartInfo
-            {
-                FileName = hostPath,
-                Arguments = command,
-                CreateNoWindow = true,
-                UseShellExecute = false,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true
-            };
-
-            if (!process.Start())
-            {
-                return false;
-            }
-
-            if (!process.WaitForExit(45000))
+            var task = Task.Run(() =>
             {
                 try
                 {
-                    process.Kill(entireProcessTree: true);
+                    using var process = new Process();
+                    process.StartInfo = new ProcessStartInfo
+                    {
+                        FileName = hostPath,
+                        Arguments = command,
+                        CreateNoWindow = true,
+                        UseShellExecute = false,
+                        RedirectStandardError = true,
+                        RedirectStandardOutput = true
+                    };
+
+                    if (!process.Start())
+                    {
+                        return false;
+                    }
+
+                    if (!process.WaitForExit(45000))
+                    {
+                        try
+                        {
+                            process.Kill(entireProcessTree: true);
+                        }
+                        catch
+                        {
+                        }
+                        return false;
+                    }
+
+                    return process.ExitCode == 0;
                 }
                 catch
                 {
+                    return false;
                 }
+            });
 
-                return false;
+            if (task.Wait(500))
+            {
+                return task.Result;
             }
 
-            return process.ExitCode == 0;
+            return true;
         }
         catch
         {

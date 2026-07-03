@@ -135,7 +135,7 @@ public partial class App : System.Windows.Application
     private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config, DesktopScanner desktopScanner)
     {
         var menu = new Forms.ContextMenuStrip();
-        var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "1.1.2.7";
+        var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "1.1.2.8";
         menu.Items.Add(new Forms.ToolStripMenuItem($"版本：{version}") { Enabled = false });
         menu.Items.Add(new Forms.ToolStripSeparator());
         void OpenSettings(SettingsWindowSection section)

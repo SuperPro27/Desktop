@@ -17,6 +17,8 @@ public sealed class MainViewModel
     private readonly AppConfig _config;
     private DesktopLayout? _desktopLayout;
 
+    public event Action? SelectionChanged;
+
     public MainViewModel(AppConfig config, IEnumerable<FenceItemConfig>? desktopItems = null)
     {
         _config = config;
@@ -69,6 +71,7 @@ public sealed class MainViewModel
     {
         ClearSelection();
         item.IsSelected = true;
+        SelectionChanged?.Invoke();
     }
 
     public void ClearSelection()
@@ -77,6 +80,7 @@ public sealed class MainViewModel
         {
             item.IsSelected = false;
         }
+        SelectionChanged?.Invoke();
     }
 
     public SelectedDesktopItemContext? GetSelectedItem()
