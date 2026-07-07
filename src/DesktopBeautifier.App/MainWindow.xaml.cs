@@ -601,9 +601,9 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            ApplyCurrentDesktopLayout();
+            var bounds = ApplyCurrentDesktopLayout();
             ClearSnapGuides();
-            if (!_desktopWindowLayer.ReattachIfNeeded(this))
+            if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))
             {
                 WriteLayerTrace(_desktopWindowLayer.LastStatus);
             }
@@ -612,8 +612,8 @@ public partial class MainWindow : Window
 
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
-        ApplyCurrentDesktopLayout();
-        if (!_desktopWindowLayer.AttachToDesktop(this))
+        var bounds = ApplyCurrentDesktopLayout();
+        if (!_desktopWindowLayer.AttachToDesktop(this, bounds))
         {
             WriteLayerTrace(_desktopWindowLayer.LastStatus);
             return;
@@ -633,7 +633,7 @@ public partial class MainWindow : Window
         _isFenceMenuVisible = FenceMenuOverlay.Visibility == Visibility.Visible;
     }
 
-    private void ApplyCurrentDesktopLayout()
+    private DesktopWindowBounds ApplyCurrentDesktopLayout()
     {
         var layout = GetCurrentWpfDesktopLayout();
         var bounds = DesktopWindowBounds.FromLayout(layout);
@@ -642,10 +642,11 @@ public partial class MainWindow : Window
         Width = bounds.Width;
         Height = bounds.Height;
 
-        if (DataContext is MainViewModel viewModel && viewModel.ApplyDesktopLayout(layout))
+        if (DataContext is MainViewModel viewModel)
         {
-            RequestSave();
+            viewModel.ApplyDesktopLayout(layout);
         }
+        return bounds;
     }
 
     private DesktopLayout GetCurrentWpfDesktopLayout()
@@ -765,7 +766,8 @@ public partial class MainWindow : Window
         }
 
         WindowState = WindowState.Normal;
-        if (!_desktopWindowLayer.ReattachIfNeeded(this))
+        var bounds = ApplyCurrentDesktopLayout();
+        if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))
         {
             WriteLayerTrace(_desktopWindowLayer.LastStatus);
         }
@@ -773,13 +775,18 @@ public partial class MainWindow : Window
 
     private void MaintainDesktopLayer()
     {
+        DesktopWindowBounds bounds;
         if (DesktopWindowStatePolicy.ShouldRestore(WindowState))
         {
             WindowState = WindowState.Normal;
-            ApplyCurrentDesktopLayout();
+            bounds = ApplyCurrentDesktopLayout();
+        }
+        else
+        {
+            bounds = DesktopWindowBounds.FromLayout(GetCurrentWpfDesktopLayout());
         }
 
-        if (!_desktopWindowLayer.ReattachIfNeeded(this))
+        if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))
         {
             WriteLayerTrace(_desktopWindowLayer.LastStatus);
         }

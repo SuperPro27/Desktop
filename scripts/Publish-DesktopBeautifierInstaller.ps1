@@ -64,7 +64,7 @@ function Resolve-PackageVersion {
         }
     }
 
-    return "1.1.2.8"
+    return "1.1.2.10"
 }
 
 function Expand-VersionProperty {
@@ -286,3 +286,5 @@ try {
 finally {
     Pop-Location
 }
+
+

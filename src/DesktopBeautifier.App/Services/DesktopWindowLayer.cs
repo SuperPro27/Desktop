@@ -50,7 +50,7 @@ public sealed class DesktopWindowLayer
     public string LastStatus { get; private set; } = "Desktop layer has not attached yet.";
     private bool _mouseActivateHookInstalled;
 
-    public bool AttachToDesktop(Window window)
+    public bool AttachToDesktop(Window window, DesktopWindowBounds bounds)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
@@ -70,14 +70,14 @@ public sealed class DesktopWindowLayer
             SetWindowLongPtr(hwnd, GwlStyle, ToDesktopLayerStyle(GetWindowLongPtr(hwnd, GwlStyle)));
         }
 
-        var positioned = SetWindowPosition(window);
+        var positioned = SetWindowPosition(window, bounds, IntPtr.Zero);
         LastStatus = positioned
             ? $"Desktop layer attached: hwnd={FormatHwnd(hwnd)}, parent=top-level, rect={DescribeRect(hwnd)}, foreground={DescribeWindow(GetForegroundWindow())}."
             : $"Desktop layer attach failed: SetWindowPos failed, hwnd={FormatHwnd(hwnd)}.";
         return positioned;
     }
 
-    public bool ReattachIfNeeded(Window window)
+    public bool ReattachIfNeeded(Window window, DesktopWindowBounds bounds)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
@@ -89,7 +89,28 @@ public sealed class DesktopWindowLayer
         var parent = GetParent(hwnd);
         var style = GetWindowLongPtr(hwnd, GwlStyle);
         var extendedStyle = GetWindowLongPtr(hwnd, GwlExStyle);
-        if (!NeedsTopLevelRepair(style, extendedStyle, parent != IntPtr.Zero))
+
+        var source = PresentationSource.FromVisual(window);
+        var transform = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
+        var desiredPlacement = GetTopLevelWindowPlacement(
+            bounds.Left,
+            bounds.Top,
+            bounds.Width,
+            bounds.Height,
+            transform.M11,
+            transform.M22);
+
+        var hasCorrectPosition = false;
+        if (GetWindowRect(hwnd, out var actualRect))
+        {
+            hasCorrectPosition =
+                Math.Abs(actualRect.Left - desiredPlacement.X) < 2 &&
+                Math.Abs(actualRect.Top - desiredPlacement.Y) < 2 &&
+                Math.Abs((actualRect.Right - actualRect.Left) - desiredPlacement.Width) < 2 &&
+                Math.Abs((actualRect.Bottom - actualRect.Top) - desiredPlacement.Height) < 2;
+        }
+
+        if (!NeedsTopLevelRepair(style, extendedStyle, parent != IntPtr.Zero) && hasCorrectPosition)
         {
             LastStatus = $"Desktop layer health check ok: hwnd={FormatHwnd(hwnd)}, parent=top-level, rect={DescribeRect(hwnd)}.";
             return true;
@@ -100,7 +121,7 @@ public sealed class DesktopWindowLayer
             SetParent(hwnd, IntPtr.Zero);
         }
 
-        return AttachToDesktop(window);
+        return AttachToDesktop(window, bounds);
     }
 
     public static nint ToDesktopLayerStyle(nint style)
@@ -221,19 +242,15 @@ public sealed class DesktopWindowLayer
             }
         }
 
-        var positioned = SetWindowPosition(window, host);
+        var bounds = new DesktopWindowBounds(window.Left, window.Top, window.Width, window.Height);
+        var positioned = SetWindowPosition(window, bounds, host);
         LastStatus = positioned
             ? $"Desktop layer attached: hwnd={FormatHwnd(hwnd)}, parent={DescribeWindow(host)}, rect={DescribeRect(hwnd)}, foreground={DescribeWindow(GetForegroundWindow())}."
             : $"Desktop layer host attach failed: SetWindowPos failed, hwnd={FormatHwnd(hwnd)}, host={DescribeWindow(host)}.";
         return positioned;
     }
 
-    private bool SetWindowPosition(Window window)
-    {
-        return SetWindowPosition(window, IntPtr.Zero);
-    }
-
-    private bool SetWindowPosition(Window window, IntPtr parent)
+    private bool SetWindowPosition(Window window, DesktopWindowBounds bounds, IntPtr parent)
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         if (hwnd == IntPtr.Zero)
@@ -244,10 +261,10 @@ public sealed class DesktopWindowLayer
         var source = PresentationSource.FromVisual(window);
         var transform = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
         var topLevelPlacement = GetTopLevelWindowPlacement(
-            window.Left,
-            window.Top,
-            window.Width,
-            window.Height,
+            bounds.Left,
+            bounds.Top,
+            bounds.Width,
+            bounds.Height,
             transform.M11,
             transform.M22);
         var placement = parent != IntPtr.Zero && GetWindowRect(parent, out var parentRect)
