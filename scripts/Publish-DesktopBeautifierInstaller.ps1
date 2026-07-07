@@ -21,6 +21,126 @@ $singlePublishDir = Join-Path $repoRoot "publish\DesktopBeautifier-single"
 $installerScript = Join-Path $repoRoot "installer\DesktopBeautifier.iss"
 $installerOutputDir = Join-Path $repoRoot "publish\installer"
 
+function Show-PrerequisiteInstallPrompt {
+    param(
+        [string]$Title,
+        [string]$Message
+    )
+
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $result = [System.Windows.Forms.MessageBox]::Show(
+            $Message,
+            $Title,
+            [System.Windows.Forms.MessageBoxButtons]::YesNo,
+            [System.Windows.Forms.MessageBoxIcon]::Warning)
+        return $result -eq [System.Windows.Forms.DialogResult]::Yes
+    }
+    catch {
+        Write-Host $Title
+        Write-Host $Message
+        $answer = Read-Host "是否现在安装？请输入 Y 或 N"
+        return $answer -match '^(Y|y|Yes|yes)$'
+    }
+}
+
+function Invoke-WingetInstall {
+    param(
+        [string]$PackageId,
+        [string]$PackageName,
+        [string[]]$ExtraArguments = @()
+    )
+
+    $winget = Get-Command "winget.exe" -ErrorAction SilentlyContinue
+    if ($null -eq $winget) {
+        throw "未找到 winget.exe，无法自动安装 $PackageName。请手动安装后重新运行出包。"
+    }
+
+    $arguments = @(
+        "install",
+        "--id", $PackageId,
+        "--exact",
+        "--source", "winget",
+        "--accept-package-agreements",
+        "--accept-source-agreements"
+    ) + $ExtraArguments
+
+    Write-Host "正在安装 $PackageName，这可能需要联网和管理员权限..."
+    & $winget.Source @arguments 2>&1 | ForEach-Object {
+        Write-Host $_
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw "$PackageName 安装失败，退出码：$LASTEXITCODE。请手动安装后重新运行出包。"
+    }
+}
+
+function Resolve-VisualCppX64BuildEnvironment {
+    $cl = Get-Command "cl.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $cl) {
+        return $cl.Source
+    }
+
+    $candidatePaths = @(
+        "C:\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
+    )
+
+    $vswhere = "C:\Program Files (x86)\Microsoft Visual Studio\Installer\vswhere.exe"
+    if (Test-Path -LiteralPath $vswhere) {
+        $installPaths = @(& $vswhere -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath)
+        foreach ($installPath in $installPaths) {
+            if (-not [string]::IsNullOrWhiteSpace($installPath)) {
+                $candidatePaths += Join-Path $installPath "VC\Auxiliary\Build\vcvars64.bat"
+            }
+        }
+    }
+
+    foreach ($candidatePath in $candidatePaths) {
+        if (Test-Path -LiteralPath $candidatePath) {
+            return $candidatePath
+        }
+    }
+
+    return $null
+}
+
+function Ensure-VisualCppX64BuildEnvironment {
+    $vcEnvironment = Resolve-VisualCppX64BuildEnvironment
+    if (-not [string]::IsNullOrWhiteSpace($vcEnvironment)) {
+        Write-Host "已找到 Visual C++ x64 构建环境：$vcEnvironment"
+        return
+    }
+
+    $message = @"
+打包需要先编译 native\TaskbarTap，但当前没有找到 Visual C++ x64 构建环境。
+
+是否现在安装 Visual Studio 2022 Build Tools 的 C++ 桌面开发组件？
+
+将通过 winget 安装：
+Microsoft.VisualStudio.2022.BuildTools
+
+安装可能需要联网、管理员权限，并且耗时较久。
+"@
+
+    if (-not (Show-PrerequisiteInstallPrompt -Title "缺少 Visual C++ x64 构建环境" -Message $message)) {
+        throw "缺少 Visual C++ x64 构建环境，已停止出包。请安装 Visual Studio Build Tools，并勾选使用 C++ 的桌面开发后重试。"
+    }
+
+    Invoke-WingetInstall `
+        -PackageId "Microsoft.VisualStudio.2022.BuildTools" `
+        -PackageName "Visual Studio 2022 Build Tools" `
+        -ExtraArguments @(
+            "--override",
+            "--quiet --wait --norestart --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+        )
+
+    $vcEnvironment = Resolve-VisualCppX64BuildEnvironment
+    if ([string]::IsNullOrWhiteSpace($vcEnvironment)) {
+        throw "Visual Studio Build Tools 已执行安装命令，但仍未找到 Visual C++ x64 构建环境。请重新打开终端或重启电脑后再出包。"
+    }
+
+    Write-Host "Visual C++ x64 构建环境已就绪：$vcEnvironment"
+}
+
 function Resolve-InnoCompiler {
     $command = Get-Command "iscc.exe" -ErrorAction SilentlyContinue
     if ($null -ne $command) {
@@ -39,7 +159,35 @@ function Resolve-InnoCompiler {
         }
     }
 
-    throw "未找到 iscc.exe。请先安装 Inno Setup 6，并确认 ISCC.exe 位于 PATH 或默认安装目录。"
+    $message = @"
+打包安装包需要 Inno Setup 6，但当前没有找到 iscc.exe。
+
+是否现在安装 Inno Setup？
+
+将通过 winget 安装：
+JRSoftware.InnoSetup
+
+安装可能需要联网和管理员权限。
+"@
+
+    if (-not (Show-PrerequisiteInstallPrompt -Title "缺少 Inno Setup 6" -Message $message)) {
+        throw "未找到 iscc.exe，已停止出包。请先安装 Inno Setup 6，并确认 ISCC.exe 位于 PATH 或默认安装目录。"
+    }
+
+    Invoke-WingetInstall -PackageId "JRSoftware.InnoSetup" -PackageName "Inno Setup 6"
+
+    foreach ($candidatePath in $candidatePaths) {
+        if (Test-Path -LiteralPath $candidatePath) {
+            return $candidatePath
+        }
+    }
+
+    $command = Get-Command "iscc.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $command) {
+        return $command.Source
+    }
+
+    throw "Inno Setup 已执行安装命令，但仍未找到 iscc.exe。请重新打开终端或重启电脑后再出包。"
 }
 
 function Resolve-PackageVersion {
@@ -345,6 +493,8 @@ try {
 
     $installerOutput = Join-Path $installerOutputDir "DesktopBeautifierSetup-$safePackageVersion-x64.exe"
     Write-Host "本次出包版本：$packageVersion"
+
+    Ensure-VisualCppX64BuildEnvironment
 
     Invoke-DotNetRestore
 
