@@ -688,6 +688,62 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void ApplyDesktopLayout_WhenSavedPrimaryStillExistsButCurrentPrimaryChanges_DoesNotPersistTemporaryPrimary()
+    {
+        var config = new AppConfig
+        {
+            MonitorLayout = new MonitorLayoutConfig
+            {
+                PrimaryMonitorId = "primary",
+                WorkAreas =
+                [
+                    new MonitorWorkAreaConfig { MonitorId = "left", X = -1280, Y = 0, Width = 1280, Height = 984 },
+                    new MonitorWorkAreaConfig { MonitorId = "primary", X = 0, Y = 0, Width = 1920, Height = 1032 },
+                    new MonitorWorkAreaConfig { MonitorId = "right", X = 1920, Y = 0, Width = 1280, Height = 984 }
+                ]
+            },
+            Fences =
+            [
+                new FenceConfig
+                {
+                    MonitorId = "primary",
+                    X = 80,
+                    Y = 60,
+                    Width = 360,
+                    Height = 240
+                }
+            ]
+        };
+        var vm = new MainViewModel(
+            config,
+            [
+                new FenceItemConfig
+                {
+                    Path = "C:/Users/name/Desktop/NewApp.lnk",
+                    DisplayName = "NewApp",
+                    Kind = "file"
+                }
+            ]);
+        var temporaryLayout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("left", true, -1280, 0, 1280, 984, 1),
+            new MonitorWorkArea("primary", false, 0, 0, 1920, 1032, 1),
+            new MonitorWorkArea("right", false, 1920, 0, 1280, 984, 1)
+        ]);
+
+        var changed = vm.ApplyDesktopLayout(temporaryLayout);
+
+        Assert.False(changed);
+        Assert.Equal("primary", config.MonitorLayout.PrimaryMonitorId);
+        Assert.Equal(3, config.MonitorLayout.WorkAreas.Count);
+        Assert.Equal("primary", config.Fences[0].MonitorId);
+        Assert.Equal("primary", vm.DesktopItems[0].MonitorId);
+        Assert.Equal(1360, vm.Fences[0].CanvasX);
+        Assert.Equal(1308, vm.DesktopItems[0].CanvasX);
+        Assert.Empty(config.DesktopItemLayouts);
+    }
+
+    [Fact]
     public void ApplyDesktopLayout_WhenSavedSingleScreenExpandsToNewPrimary_RemapsSavedPrimaryToCurrentPrimary()
     {
         var config = new AppConfig

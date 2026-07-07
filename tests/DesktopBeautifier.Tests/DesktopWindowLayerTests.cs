@@ -163,6 +163,17 @@ public sealed class DesktopWindowLayerTests
     }
 
     [Fact]
+    public void GetTopLevelWindowPlacement_ConvertsEffectiveWorkAreaOnce()
+    {
+        var placement = DesktopWindowLayer.GetTopLevelWindowPlacement(0, 0, 1600, 952, 2, 2);
+
+        Assert.Equal(0, placement.X);
+        Assert.Equal(0, placement.Y);
+        Assert.Equal(3200, placement.Width);
+        Assert.Equal(1904, placement.Height);
+    }
+
+    [Fact]
     public void GetChildWindowPlacement_SubtractsParentScreenOrigin()
     {
         var placement = DesktopWindowLayer.GetChildWindowPlacement(-1280, -24, 3200, 1056, -1280, -24);

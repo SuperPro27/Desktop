@@ -83,28 +83,6 @@ public sealed class MonitorLayoutService
             new FenceBounds(left, top, right - left, bottom - top));
     }
 
-    public static DesktopLayout ScaleLayout(DesktopLayout layout, double scaleX, double scaleY)
-    {
-        if (!IsValidPositive(scaleX))
-        {
-            scaleX = 1;
-        }
-
-        if (!IsValidPositive(scaleY))
-        {
-            scaleY = 1;
-        }
-
-        return CreateLayout(layout.WorkAreas.Select(area => new MonitorWorkArea(
-            area.MonitorId,
-            area.IsPrimary,
-            area.X * scaleX,
-            area.Y * scaleY,
-            area.Width * scaleX,
-            area.Height * scaleY,
-            area.DpiScale)));
-    }
-
     public static MonitorWorkArea? FindWorkArea(string monitorId, DesktopLayout layout)
     {
         return layout.FindWorkArea(monitorId);

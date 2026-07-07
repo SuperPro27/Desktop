@@ -642,19 +642,16 @@ public partial class MainWindow : Window
         Width = bounds.Width;
         Height = bounds.Height;
 
-        if (DataContext is MainViewModel viewModel)
+        if (DataContext is MainViewModel viewModel && viewModel.ApplyDesktopLayout(layout))
         {
-            viewModel.ApplyDesktopLayout(layout);
+            RequestSave();
         }
         return bounds;
     }
 
     private DesktopLayout GetCurrentWpfDesktopLayout()
     {
-        var layout = _monitorLayoutService.GetCurrentLayout();
-        var source = PresentationSource.FromVisual(this);
-        var transform = source?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
-        return MonitorLayoutService.ScaleLayout(layout, transform.M11, transform.M22);
+        return _monitorLayoutService.GetCurrentLayout();
     }
 
     private void PreparePrimaryWindow(Window window)

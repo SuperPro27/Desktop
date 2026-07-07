@@ -349,10 +349,13 @@ public sealed class MainViewModel
 
     public bool ApplyDesktopLayout(DesktopLayout layout)
     {
-        _desktopLayout = layout;
-        if (IsTemporaryMonitorDowngrade(layout))
+        var isTemporaryLayout = IsTemporaryMonitorObservation(layout);
+        _desktopLayout = isTemporaryLayout
+            ? StabilizeTemporaryDesktopLayout(layout)
+            : layout;
+        if (isTemporaryLayout)
         {
-            ApplyRuntimeDesktopLayout(layout);
+            ApplyRuntimeDesktopLayout(_desktopLayout);
             return false;
         }
 
@@ -496,9 +499,51 @@ public sealed class MainViewModel
         return changed;
     }
 
-    private bool IsTemporaryMonitorDowngrade(DesktopLayout layout)
+    private bool IsTemporaryMonitorObservation(DesktopLayout layout)
     {
-        return _config.MonitorLayout.WorkAreas.Count > layout.WorkAreas.Count;
+        var savedLayout = _config.MonitorLayout;
+        if (savedLayout.WorkAreas.Count > layout.WorkAreas.Count)
+        {
+            return true;
+        }
+
+        return savedLayout.WorkAreas.Count > 1 &&
+            savedLayout.WorkAreas.Count == layout.WorkAreas.Count &&
+            !string.Equals(savedLayout.PrimaryMonitorId, layout.PrimaryMonitorId, StringComparison.OrdinalIgnoreCase) &&
+            layout.FindWorkArea(savedLayout.PrimaryMonitorId) is not null &&
+            HasSameMonitorIds(savedLayout, layout);
+    }
+
+    private DesktopLayout StabilizeTemporaryDesktopLayout(DesktopLayout layout)
+    {
+        var savedPrimaryMonitorId = _config.MonitorLayout.PrimaryMonitorId;
+        if (layout.FindWorkArea(savedPrimaryMonitorId) is null)
+        {
+            return layout;
+        }
+
+        return new DesktopLayout(
+            savedPrimaryMonitorId,
+            layout.WorkAreas
+                .Select(area => area with
+                {
+                    IsPrimary = string.Equals(area.MonitorId, savedPrimaryMonitorId, StringComparison.OrdinalIgnoreCase)
+                })
+                .ToList(),
+            layout.VirtualBounds);
+    }
+
+    private static bool HasSameMonitorIds(MonitorLayoutConfig savedLayout, DesktopLayout layout)
+    {
+        var savedIds = savedLayout.WorkAreas
+            .Select(area => area.MonitorId)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var currentIds = layout.WorkAreas
+            .Select(area => area.MonitorId)
+            .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        return savedIds.SequenceEqual(currentIds, StringComparer.OrdinalIgnoreCase);
     }
 
     private void ApplyRuntimeDesktopLayout(DesktopLayout layout)
