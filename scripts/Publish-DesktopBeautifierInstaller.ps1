@@ -3,6 +3,7 @@
     [string]$Version = "",
     [switch]$SkipTests,
     [switch]$OpenOutputFolder,
+    [switch]$SkipCertificateImport,
     [switch]$NoAutoRecovery
 )
 
@@ -13,6 +14,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $solutionPath = Join-Path $repoRoot "DesktopBeautifier.sln"
 $projectPath = Join-Path $repoRoot "src\DesktopBeautifier.App\DesktopBeautifier.App.csproj"
 $propsPath = Join-Path $repoRoot "Directory.Build.props"
+$localDevCertificatePath = Join-Path $repoRoot "DesktopBeautifier-LocalDev.cer"
 $publishDir = Join-Path $repoRoot "publish\DesktopBeautifier-win-x64"
 $singlePublishDir = Join-Path $repoRoot "publish\DesktopBeautifier-single"
 $installerScript = Join-Path $repoRoot "installer\DesktopBeautifier.iss"
@@ -64,7 +66,7 @@ function Resolve-PackageVersion {
         }
     }
 
-    return "1.1.2.12"
+    return "1.1.2.13"
 }
 
 function Expand-VersionProperty {
@@ -109,6 +111,68 @@ function ConvertTo-SafeFileNamePart {
     }
 
     return $safeValue.Trim()
+}
+
+function Test-CertificateStoreContains {
+    param(
+        [string]$StoreName,
+        [string]$Thumbprint
+    )
+
+    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        $StoreName,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+
+    try {
+        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadOnly)
+        return @($store.Certificates | Where-Object { $_.Thumbprint -eq $Thumbprint }).Count -gt 0
+    }
+    finally {
+        $store.Close()
+    }
+}
+
+function Add-CertificateToCurrentUserStore {
+    param(
+        [System.Security.Cryptography.X509Certificates.X509Certificate2]$Certificate,
+        [string]$StoreName
+    )
+
+    if (Test-CertificateStoreContains -StoreName $StoreName -Thumbprint $Certificate.Thumbprint) {
+        Write-Host "证书已存在于 CurrentUser\$StoreName：$($Certificate.Thumbprint)"
+        return
+    }
+
+    Write-Host "导入证书到 CurrentUser\$StoreName：$($Certificate.Thumbprint)"
+    $store = [System.Security.Cryptography.X509Certificates.X509Store]::new(
+        $StoreName,
+        [System.Security.Cryptography.X509Certificates.StoreLocation]::CurrentUser)
+
+    try {
+        $store.Open([System.Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+        $store.Add($Certificate)
+    }
+    catch {
+        throw "无法导入证书到 CurrentUser\$StoreName。请确认当前用户允许写入证书库，或手动双击 DesktopBeautifier-LocalDev.cer 导入后重试。原始错误：$($_.Exception.Message)"
+    }
+    finally {
+        $store.Close()
+    }
+}
+
+function Ensure-LocalDevelopmentCertificate {
+    if ($SkipCertificateImport) {
+        Write-Host "已跳过本地开发证书导入。"
+        return
+    }
+
+    if (-not (Test-Path -LiteralPath $localDevCertificatePath)) {
+        throw "未找到本地开发证书：$localDevCertificatePath。请把 DesktopBeautifier-LocalDev.cer 放在仓库根目录，或使用 -SkipCertificateImport 跳过导入。"
+    }
+
+    $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($localDevCertificatePath)
+    Add-CertificateToCurrentUserStore -Certificate $certificate -StoreName "Root"
+    Add-CertificateToCurrentUserStore -Certificate $certificate -StoreName "TrustedPublisher"
 }
 
 function Stop-DesktopBeautifierProcesses {
@@ -208,6 +272,8 @@ function Clear-SinglePublishDirectory {
 
 Push-Location $repoRoot
 try {
+    Ensure-LocalDevelopmentCertificate
+
     if (-not $NoAutoRecovery) {
         Stop-DesktopBeautifierProcesses
     }

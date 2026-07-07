@@ -15,7 +15,7 @@ public sealed class VersionManagementTests
 
         var properties = LoadFirstPropertyGroup(propsPath);
         Assert.Equal("1.1.2", properties["VersionPrefix"]);
-        Assert.Equal("12", properties["VersionRevision"]);
+        Assert.Equal("13", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -36,7 +36,7 @@ public sealed class VersionManagementTests
         Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
         Assert.Contains("Expand-VersionProperty", script);
         Assert.Contains("Assert-FourPartVersion", script);
-        Assert.Contains("return \"1.1.2.12\"", script);
+        Assert.Contains("return \"1.1.2.13\"", script);
     }
 
     [Fact]
@@ -48,6 +48,20 @@ public sealed class VersionManagementTests
 
         Assert.Contains("Clear-SinglePublishDirectory", script);
         Assert.Contains("TaskbarTap.dll 可能仍被 Explorer 加载", script);
+    }
+
+    [Fact]
+    public void PublishScript_ImportsLocalDevelopmentCertificateForPackaging()
+    {
+        var repoRoot = FindRepoRoot();
+        var scriptPath = Path.Combine(repoRoot, "scripts", "Publish-DesktopBeautifierInstaller.ps1");
+        var script = File.ReadAllText(scriptPath);
+
+        Assert.Contains("DesktopBeautifier-LocalDev.cer", script);
+        Assert.Contains("Ensure-LocalDevelopmentCertificate", script);
+        Assert.Contains("SkipCertificateImport", script);
+        Assert.Contains("Root", script);
+        Assert.Contains("TrustedPublisher", script);
     }
 
     [Fact]
