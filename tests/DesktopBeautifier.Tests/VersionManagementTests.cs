@@ -15,7 +15,7 @@ public sealed class VersionManagementTests
 
         var properties = LoadFirstPropertyGroup(propsPath);
         Assert.Equal("1.1.2", properties["VersionPrefix"]);
-        Assert.Equal("13", properties["VersionRevision"]);
+        Assert.Equal("14", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -36,7 +36,7 @@ public sealed class VersionManagementTests
         Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
         Assert.Contains("Expand-VersionProperty", script);
         Assert.Contains("Assert-FourPartVersion", script);
-        Assert.Contains("return \"1.1.2.13\"", script);
+        Assert.Contains("return \"1.1.2.14\"", script);
     }
 
     [Fact]
@@ -62,6 +62,23 @@ public sealed class VersionManagementTests
         Assert.Contains("SkipCertificateImport", script);
         Assert.Contains("Root", script);
         Assert.Contains("TrustedPublisher", script);
+    }
+
+    [Fact]
+    public void PublishScript_RestoresNuGetPackagesBeforeTestsAndReportsSourceFailures()
+    {
+        var repoRoot = FindRepoRoot();
+        var scriptPath = Path.Combine(repoRoot, "scripts", "Publish-DesktopBeautifierInstaller.ps1");
+        var script = File.ReadAllText(scriptPath);
+
+        Assert.Contains("RestoreRetryCount", script);
+        Assert.Contains("Invoke-DotNetRestore", script);
+        Assert.Contains("--ignore-failed-sources", script);
+        Assert.Contains("NU1301", script);
+        Assert.Contains("NuGet 包还原失败", script);
+        Assert.Contains("dotnet test $solutionPath --configuration $Configuration --no-restore", script);
+        Assert.Contains("dotnet publish $projectPath", script);
+        Assert.Contains("--no-restore", script);
     }
 
     [Fact]

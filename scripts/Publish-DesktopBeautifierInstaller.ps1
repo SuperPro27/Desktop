@@ -1,6 +1,7 @@
 ﻿param(
     [string]$Configuration = "Release",
     [string]$Version = "",
+    [int]$RestoreRetryCount = 2,
     [switch]$SkipTests,
     [switch]$OpenOutputFolder,
     [switch]$SkipCertificateImport,
@@ -66,7 +67,7 @@ function Resolve-PackageVersion {
         }
     }
 
-    return "1.1.2.13"
+    return "1.1.2.14"
 }
 
 function Expand-VersionProperty {
@@ -173,6 +174,63 @@ function Ensure-LocalDevelopmentCertificate {
     $certificate = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new($localDevCertificatePath)
     Add-CertificateToCurrentUserStore -Certificate $certificate -StoreName "Root"
     Add-CertificateToCurrentUserStore -Certificate $certificate -StoreName "TrustedPublisher"
+}
+
+function Invoke-DotNetCommand {
+    param([string[]]$Arguments)
+
+    $output = & dotnet @Arguments 2>&1
+    $exitCode = $LASTEXITCODE
+
+    foreach ($line in $output) {
+        Write-Host $line
+    }
+
+    return [pscustomobject]@{
+        ExitCode = $exitCode
+        Output = ($output -join [Environment]::NewLine)
+    }
+}
+
+function Test-NuGetSourceFailure {
+    param([string]$Output)
+
+    return $Output -match "NU1301" `
+        -or $Output -match "api\.nuget\.org" `
+        -or $Output -match "无法加载源" `
+        -or $Output -match "Unable to load the service index"
+}
+
+function Invoke-DotNetRestore {
+    $attemptCount = [Math]::Max(1, $RestoreRetryCount)
+    $restoreArguments = @("restore", $solutionPath, "--runtime", "win-x64")
+    $lastResult = $null
+
+    for ($attempt = 1; $attempt -le $attemptCount; $attempt++) {
+        Write-Host "还原 NuGet 包（第 $attempt/$attemptCount 次）..."
+        $lastResult = Invoke-DotNetCommand -Arguments $restoreArguments
+
+        if ($lastResult.ExitCode -eq 0) {
+            return
+        }
+
+        if ($attempt -lt $attemptCount -and (Test-NuGetSourceFailure -Output $lastResult.Output)) {
+            Write-Host "NuGet 源暂时不可用，稍后重试..."
+            Start-Sleep -Seconds 3
+        }
+    }
+
+    if ($null -ne $lastResult -and (Test-NuGetSourceFailure -Output $lastResult.Output)) {
+        Write-Host "在线 NuGet 源不可用，尝试使用本地缓存忽略失败源..."
+        $cacheResult = Invoke-DotNetCommand -Arguments ($restoreArguments + "--ignore-failed-sources")
+        if ($cacheResult.ExitCode -eq 0) {
+            return
+        }
+
+        throw "NuGet 包还原失败，已停止出包。这不是证书问题，而是无法访问 NuGet 源（例如 NU1301 / api.nuget.org）。请检查网络、代理、防火墙或先在联网环境完成 dotnet restore 后重试。退出码：$($cacheResult.ExitCode)"
+    }
+
+    throw "NuGet 包还原失败，已停止出包。请先运行 dotnet restore 查看完整错误。退出码：$($lastResult.ExitCode)"
 }
 
 function Stop-DesktopBeautifierProcesses {
@@ -288,6 +346,8 @@ try {
     $installerOutput = Join-Path $installerOutputDir "DesktopBeautifierSetup-$safePackageVersion-x64.exe"
     Write-Host "本次出包版本：$packageVersion"
 
+    Invoke-DotNetRestore
+
     if ($SkipTests) {
         Write-Host "已跳过测试。"
     }
@@ -304,6 +364,7 @@ try {
         --configuration $Configuration `
         --runtime win-x64 `
         --self-contained true `
+        --no-restore `
         -p:PublishSingleFile=true `
         -p:IncludeNativeLibrariesForSelfExtract=true `
         -p:EnableCompressionInSingleFile=true `
