@@ -67,7 +67,7 @@ function Resolve-PackageVersion {
         }
     }
 
-    return "1.1.2.14"
+    return "1.1.2.15"
 }
 
 function Expand-VersionProperty {

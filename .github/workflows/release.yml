@@ -1,0 +1,115 @@
+name: Desktop Beautifier Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-installer:
+    name: Build x64 installer
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.x'
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Resolve package version
+        id: version
+        run: |
+          [xml]$props = Get-Content -LiteralPath 'Directory.Build.props'
+          $propertyGroup = $props.Project.PropertyGroup | Select-Object -First 1
+          $version = "$($propertyGroup.VersionPrefix).$($propertyGroup.VersionRevision)"
+
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
+            throw "版本号必须是四段数字格式，当前值：$version"
+          }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=v$version" >> $env:GITHUB_OUTPUT
+
+      - name: Build installer
+        run: >
+          powershell.exe -NoProfile -ExecutionPolicy Bypass
+          -File .\scripts\Publish-DesktopBeautifierInstaller.ps1
+          -Version "${{ steps.version.outputs.version }}"
+          -RestoreRetryCount 3
+          -SkipCertificateImport
+          -NoAutoRecovery
+
+      - name: Locate installer
+        id: installer
+        run: |
+          $installer = Get-ChildItem -LiteralPath 'publish\installer' -Filter 'DesktopBeautifierSetup-*-x64.exe' |
+            Sort-Object LastWriteTime -Descending |
+            Select-Object -First 1
+
+          if ($null -eq $installer) {
+            throw "未找到 DesktopBeautifierSetup-*-x64.exe"
+          }
+
+          "path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
+          "name=$($installer.Name)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DesktopBeautifierSetup-${{ steps.version.outputs.version }}-x64
+          path: ${{ steps.installer.outputs.path }}
+          if-no-files-found: error
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $tag = '${{ steps.version.outputs.tag }}'
+          if ('${{ github.ref_type }}' -eq 'tag') {
+            $tag = '${{ github.ref_name }}'
+            if ($tag -ne "v$version") {
+              throw "Git tag $tag 和 Directory.Build.props 版本 $version 不一致。请使用 v$version 触发发布。"
+            }
+          }
+
+          $installerPath = '${{ steps.installer.outputs.path }}'
+          $title = "Desktop Beautifier $version"
+          $notes = @"
+          自动构建的 Desktop Beautifier x64 安装包。
+
+          - 版本：$version
+          - 运行环境：Windows x64
+          - .NET：自包含，目标设备无需预装 .NET
+          - 签名：当前流程未启用正式代码签名
+          "@
+
+          $releaseExists = $false
+          try {
+            gh release view $tag --json tagName *> $null
+            $releaseExists = $LASTEXITCODE -eq 0
+          }
+          catch {
+            $releaseExists = $false
+          }
+
+          if ($releaseExists) {
+            gh release upload $tag $installerPath --clobber
+          }
+          else {
+            gh release create $tag $installerPath --title $title --notes $notes --target $env:GITHUB_SHA
+          }

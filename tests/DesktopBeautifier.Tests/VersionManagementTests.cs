@@ -15,7 +15,7 @@ public sealed class VersionManagementTests
 
         var properties = LoadFirstPropertyGroup(propsPath);
         Assert.Equal("1.1.2", properties["VersionPrefix"]);
-        Assert.Equal("14", properties["VersionRevision"]);
+        Assert.Equal("15", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -36,7 +36,7 @@ public sealed class VersionManagementTests
         Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
         Assert.Contains("Expand-VersionProperty", script);
         Assert.Contains("Assert-FourPartVersion", script);
-        Assert.Contains("return \"1.1.2.14\"", script);
+        Assert.Contains("return \"1.1.2.15\"", script);
     }
 
     [Fact]
@@ -79,6 +79,34 @@ public sealed class VersionManagementTests
         Assert.Contains("dotnet test $solutionPath --configuration $Configuration --no-restore", script);
         Assert.Contains("dotnet publish $projectPath", script);
         Assert.Contains("--no-restore", script);
+    }
+
+    [Fact]
+    public void GitHubReleaseWorkflow_ReusesInstallerScriptAndPublishesReleaseAsset()
+    {
+        var repoRoot = FindRepoRoot();
+        var workflowPath = Path.Combine(repoRoot, ".github", "workflows", "release.yml");
+
+        Assert.True(File.Exists(workflowPath), "必须存在 GitHub Release 自动出包 workflow。");
+
+        var workflow = File.ReadAllText(workflowPath);
+
+        Assert.Contains("workflow_dispatch", workflow);
+        Assert.Contains("push:", workflow);
+        Assert.Contains("tags:", workflow);
+        Assert.Contains("v*", workflow);
+        Assert.Contains("contents: write", workflow);
+        Assert.Contains("windows-latest", workflow);
+        Assert.Contains("actions/checkout@", workflow);
+        Assert.Contains("actions/setup-dotnet@v4", workflow);
+        Assert.Contains("dotnet-version: '8.x'", workflow);
+        Assert.Contains("choco install innosetup", workflow);
+        Assert.Contains("Publish-DesktopBeautifierInstaller.ps1", workflow);
+        Assert.Contains("-SkipCertificateImport", workflow);
+        Assert.Contains("-NoAutoRecovery", workflow);
+        Assert.Contains("DesktopBeautifierSetup-*-x64.exe", workflow);
+        Assert.Contains("actions/upload-artifact@v4", workflow);
+        Assert.Contains("gh release", workflow);
     }
 
     [Fact]
