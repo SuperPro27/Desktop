@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v6
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -75,9 +75,12 @@ jobs:
           path: ${{ steps.installer.outputs.path }}
           if-no-files-found: error
 
-      - name: Validate release tag
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $version = '${{ steps.version.outputs.version }}'
+          $tag = '${{ steps.version.outputs.tag }}'
           if ('${{ github.ref_type }}' -eq 'tag') {
             $tag = '${{ github.ref_name }}'
             if ($tag -ne "v$version") {
@@ -85,17 +88,29 @@ jobs:
             }
           }
 
-      - name: Create or update GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.version.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: Desktop Beautifier ${{ steps.version.outputs.version }}
-          body: |
-            Automated Desktop Beautifier x64 installer build.
+          $installerPath = '${{ steps.installer.outputs.path }}'
+          $title = "Desktop Beautifier $version"
+          $notes = @"
+          Automated Desktop Beautifier x64 installer build.
 
-            - Version: ${{ steps.version.outputs.version }}
-            - Runtime: Windows x64
-            - .NET: self-contained, no target-machine .NET install required
-            - Signing: formal code signing is not enabled yet
-          files: ${{ steps.installer.outputs.path }}
+          - Version: $version
+          - Runtime: Windows x64
+          - .NET: self-contained, no target-machine .NET install required
+          - Signing: formal code signing is not enabled yet
+          "@
+
+          $releaseExists = $false
+          try {
+            gh release view $tag --json tagName *> $null
+            $releaseExists = $LASTEXITCODE -eq 0
+          }
+          catch {
+            $releaseExists = $false
+          }
+
+          if ($releaseExists) {
+            gh release upload $tag $installerPath --clobber
+          }
+          else {
+            gh release create $tag $installerPath --title $title --notes $notes --target $env:GITHUB_SHA
+          }
