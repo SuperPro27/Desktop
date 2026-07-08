@@ -15,7 +15,7 @@ public sealed class VersionManagementTests
 
         var properties = LoadFirstPropertyGroup(propsPath);
         Assert.Equal("1.1.2", properties["VersionPrefix"]);
-        Assert.Equal("15", properties["VersionRevision"]);
+        Assert.Equal("16", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -36,7 +36,7 @@ public sealed class VersionManagementTests
         Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
         Assert.Contains("Expand-VersionProperty", script);
         Assert.Contains("Assert-FourPartVersion", script);
-        Assert.Contains("return \"1.1.2.15\"", script);
+        Assert.Contains("return \"1.1.2.16\"", script);
     }
 
     [Fact]
@@ -106,7 +106,9 @@ public sealed class VersionManagementTests
         Assert.Contains("-NoAutoRecovery", workflow);
         Assert.Contains("DesktopBeautifierSetup-*-x64.exe", workflow);
         Assert.Contains("actions/upload-artifact@v4", workflow);
-        Assert.Contains("gh release", workflow);
+        Assert.Contains("softprops/action-gh-release@v2", workflow);
+        Assert.Contains("files:", workflow);
+        Assert.DoesNotContain("gh release", workflow);
     }
 
     [Fact]

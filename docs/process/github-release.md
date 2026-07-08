@@ -7,6 +7,7 @@
 - 本地仍然使用 `Build-DesktopBeautifierInstaller.cmd` 双击出包。
 - GitHub Actions 使用同一个核心脚本 `scripts/Publish-DesktopBeautifierInstaller.ps1` 出包。
 - GitHub Release 附件提供 `DesktopBeautifierSetup-<版本号>-x64.exe`，方便其他设备下载。
+- GitHub tag 默认附带的 `Source code.zip` 和 `Source code.tar.gz` 可以忽略，它们不是安装包。
 
 ## GitHub Actions 流程
 
@@ -15,9 +16,9 @@ workflow 文件位于 `.github/workflows/release.yml`。
 触发方式：
 
 - 手动触发：在 GitHub 仓库的 Actions 页面运行 `Desktop Beautifier Release`。
-- tag 触发：推送 `v<四段版本号>` 格式的 tag，例如 `v1.1.2.15`。
+- tag 触发：推送 `v<四段版本号>` 格式的 tag，例如 `v1.1.2.16`。
 
-tag 触发时，tag 必须和 `Directory.Build.props` 中的产品版本一致。例如产品版本是 `1.1.2.15` 时，只接受 `v1.1.2.15`。
+tag 触发时，tag 必须和 `Directory.Build.props` 中的产品版本一致。例如产品版本是 `1.1.2.16` 时，只接受 `v1.1.2.16`。
 
 流水线步骤：
 
@@ -27,7 +28,7 @@ tag 触发时，tag 必须和 `Directory.Build.props` 中的产品版本一致�
 4. 从 `Directory.Build.props` 读取四段产品版本号。
 5. 调用 `scripts/Publish-DesktopBeautifierInstaller.ps1` 生成安装包。
 6. 上传 workflow artifact。
-7. 使用 `gh release` 创建或更新 GitHub Release 附件。
+7. 使用 `softprops/action-gh-release@v2` 创建或更新 GitHub Release，并上传安装包附件。
 
 ## 和本地脚本的关系
 
@@ -50,7 +51,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 ## 预装软件
 
-本地出包需要手动准备：
+本地出包需要准备：
 
 - `.NET 8 SDK`
 - Visual Studio Build Tools / Windows SDK

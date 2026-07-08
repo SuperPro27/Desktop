@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
@@ -38,7 +38,7 @@ jobs:
           $version = "$($propertyGroup.VersionPrefix).$($propertyGroup.VersionRevision)"
 
           if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$') {
-            throw "版本号必须是四段数字格式，当前值：$version"
+            throw "Version must use four numeric parts. Actual value: $version"
           }
 
           "version=$version" >> $env:GITHUB_OUTPUT
@@ -61,10 +61,11 @@ jobs:
             Select-Object -First 1
 
           if ($null -eq $installer) {
-            throw "未找到 DesktopBeautifierSetup-*-x64.exe"
+            throw "Installer was not found: publish\installer\DesktopBeautifierSetup-*-x64.exe"
           }
 
-          "path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
+          $relativePath = "publish/installer/$($installer.Name)"
+          "path=$relativePath" >> $env:GITHUB_OUTPUT
           "name=$($installer.Name)" >> $env:GITHUB_OUTPUT
 
       - name: Upload workflow artifact
@@ -74,42 +75,27 @@ jobs:
           path: ${{ steps.installer.outputs.path }}
           if-no-files-found: error
 
-      - name: Create or update GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Validate release tag
         run: |
           $version = '${{ steps.version.outputs.version }}'
-          $tag = '${{ steps.version.outputs.tag }}'
           if ('${{ github.ref_type }}' -eq 'tag') {
             $tag = '${{ github.ref_name }}'
             if ($tag -ne "v$version") {
-              throw "Git tag $tag 和 Directory.Build.props 版本 $version 不一致。请使用 v$version 触发发布。"
+              throw "Git tag $tag does not match Directory.Build.props version $version. Use v$version."
             }
           }
 
-          $installerPath = '${{ steps.installer.outputs.path }}'
-          $title = "Desktop Beautifier $version"
-          $notes = @"
-          自动构建的 Desktop Beautifier x64 安装包。
+      - name: Create or update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Desktop Beautifier ${{ steps.version.outputs.version }}
+          body: |
+            Automated Desktop Beautifier x64 installer build.
 
-          - 版本：$version
-          - 运行环境：Windows x64
-          - .NET：自包含，目标设备无需预装 .NET
-          - 签名：当前流程未启用正式代码签名
-          "@
-
-          $releaseExists = $false
-          try {
-            gh release view $tag --json tagName *> $null
-            $releaseExists = $LASTEXITCODE -eq 0
-          }
-          catch {
-            $releaseExists = $false
-          }
-
-          if ($releaseExists) {
-            gh release upload $tag $installerPath --clobber
-          }
-          else {
-            gh release create $tag $installerPath --title $title --notes $notes --target $env:GITHUB_SHA
-          }
+            - Version: ${{ steps.version.outputs.version }}
+            - Runtime: Windows x64
+            - .NET: self-contained, no target-machine .NET install required
+            - Signing: formal code signing is not enabled yet
+          files: ${{ steps.installer.outputs.path }}
