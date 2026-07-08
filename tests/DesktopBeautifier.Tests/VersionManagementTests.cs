@@ -115,6 +115,15 @@ public sealed class VersionManagementTests
         Assert.Contains("gh release create", workflow);
         Assert.Contains("--clobber", workflow);
         Assert.DoesNotContain("softprops/action-gh-release@v2", workflow);
+        Assert.Contains("自动构建的 Desktop Beautifier x64 安装包。", workflow);
+        Assert.Contains("- 版本：$version", workflow);
+        Assert.Contains("- 运行环境：Windows x64", workflow);
+        Assert.Contains("- .NET：自包含，目标设备无需预装 .NET", workflow);
+        Assert.Contains("- 签名：当前流程未启用正式代码签名", workflow);
+        Assert.DoesNotContain("Automated Desktop Beautifier x64 installer build.", workflow);
+        Assert.DoesNotContain("- Version: $version", workflow);
+        Assert.DoesNotContain("- Runtime: Windows x64", workflow);
+        Assert.DoesNotContain("- Signing: formal code signing is not enabled yet", workflow);
     }
 
     [Fact]

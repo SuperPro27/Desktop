@@ -114,12 +114,12 @@ jobs:
           $installerPath = '${{ steps.installer.outputs.path }}'
           $title = "Desktop Beautifier $version"
           $notes = @"
-          Automated Desktop Beautifier x64 installer build.
+          自动构建的 Desktop Beautifier x64 安装包。
 
-          - Version: $version
-          - Runtime: Windows x64
-          - .NET: self-contained, no target-machine .NET install required
-          - Signing: formal code signing is not enabled yet
+          - 版本：$version
+          - 运行环境：Windows x64
+          - .NET：自包含，目标设备无需预装 .NET
+          - 签名：当前流程未启用正式代码签名
           "@
 
           $releaseExists = $false

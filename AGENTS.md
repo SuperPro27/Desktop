@@ -114,6 +114,7 @@
 - 后续完成任何功能开发、bug 修复或会影响发布产物的代码改动后，应在测试通过后自动生成 publish 产物。
 - 默认发布命令为 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\Publish-DesktopBeautifierInstaller.ps1 -SkipTests`，前提是本轮已单独运行并通过测试。
 - 自动发布应生成 `publish\DesktopBeautifier-win-x64` 应用目录，以及 `publish\installer\DesktopBeautifierSetup-<版本号>-x64.exe` 安装包。
+- workflow、Release notes、artifact 名称说明、日志说明和其他用户可见的发布流程文本默认使用中文；技术标识、action 名称、命令、路径、参数和第三方专有名词保持原文。
 - 若用户在交付后手动修正版本号，应按新版本号重新运行必要测试，并重新生成 publish 产物。
 - 仅文档修改、计划讨论、只读分析或用户明确要求不发布时，不需要自动生成 publish 产物。
 - 发布产物生成不代表创建 Git tag、推送远端、切换分支或对外正式发布；这些动作仍需用户明确要求。

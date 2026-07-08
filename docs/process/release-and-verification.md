@@ -25,6 +25,7 @@
 ## 发布产物
 
 - 发布产物由脚本生成，默认输出到 `publish\DesktopBeautifier-win-x64` 和 `publish\installer`。
+- workflow、Release notes、artifact 名称说明、日志说明和其他用户可见的发布流程文本默认使用中文；技术标识、action 名称、命令、路径、参数和第三方专有名词保持原文。
 - 发布动作不代表创建 Git tag、推送远端、切换分支或正式对外发布。
 - 发布失败时应保留错误信息，并说明是否影响源码改动。
 
