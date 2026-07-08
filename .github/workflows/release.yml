@@ -20,10 +20,10 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '8.x'
 
@@ -45,13 +45,29 @@ jobs:
           "tag=v$version" >> $env:GITHUB_OUTPUT
 
       - name: Build installer
-        run: >
-          powershell.exe -NoProfile -ExecutionPolicy Bypass
-          -File .\scripts\Publish-DesktopBeautifierInstaller.ps1
-          -Version "${{ steps.version.outputs.version }}"
-          -RestoreRetryCount 3
-          -SkipCertificateImport
-          -NoAutoRecovery
+        run: |
+          $logDirectory = 'publish\ci'
+          New-Item -ItemType Directory -Force -Path $logDirectory | Out-Null
+          $logPath = Join-Path $logDirectory 'build-installer.log'
+          $arguments = @(
+            '-NoProfile',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            '.\scripts\Publish-DesktopBeautifierInstaller.ps1',
+            '-Version',
+            '${{ steps.version.outputs.version }}',
+            '-RestoreRetryCount',
+            '3',
+            '-SkipCertificateImport',
+            '-NoAutoRecovery'
+          )
+
+          & powershell.exe @arguments 2>&1 | Tee-Object -FilePath $logPath
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) {
+            throw "Build installer failed. See $logPath. Exit code: $exitCode"
+          }
 
       - name: Locate installer
         id: installer
@@ -64,12 +80,19 @@ jobs:
             throw "Installer was not found: publish\installer\DesktopBeautifierSetup-*-x64.exe"
           }
 
-          $relativePath = "publish/installer/$($installer.Name)"
-          "path=$relativePath" >> $env:GITHUB_OUTPUT
+          "path=$($installer.FullName)" >> $env:GITHUB_OUTPUT
           "name=$($installer.Name)" >> $env:GITHUB_OUTPUT
 
+      - name: Upload CI logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: DesktopBeautifier-ci-logs-${{ steps.version.outputs.version }}
+          path: publish/ci/*.log
+          if-no-files-found: ignore
+
       - name: Upload workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DesktopBeautifierSetup-${{ steps.version.outputs.version }}-x64
           path: ${{ steps.installer.outputs.path }}

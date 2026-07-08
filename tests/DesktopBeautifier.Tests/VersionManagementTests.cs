@@ -15,7 +15,7 @@ public sealed class VersionManagementTests
 
         var properties = LoadFirstPropertyGroup(propsPath);
         Assert.Equal("1.1.2", properties["VersionPrefix"]);
-        Assert.Equal("17", properties["VersionRevision"]);
+        Assert.Equal("18", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -36,7 +36,7 @@ public sealed class VersionManagementTests
         Assert.Contains("\"ProductVersion\", \"Version\", \"VersionPrefix\"", script);
         Assert.Contains("Expand-VersionProperty", script);
         Assert.Contains("Assert-FourPartVersion", script);
-        Assert.Contains("return \"1.1.2.17\"", script);
+        Assert.Contains("return \"1.1.2.18\"", script);
     }
 
     [Fact]
@@ -97,15 +97,19 @@ public sealed class VersionManagementTests
         Assert.Contains("v*", workflow);
         Assert.Contains("contents: write", workflow);
         Assert.Contains("windows-latest", workflow);
-        Assert.Contains("actions/checkout@", workflow);
-        Assert.Contains("actions/setup-dotnet@v4", workflow);
+        Assert.Contains("actions/checkout@v7", workflow);
+        Assert.Contains("actions/setup-dotnet@v5", workflow);
         Assert.Contains("dotnet-version: '8.x'", workflow);
         Assert.Contains("choco install innosetup", workflow);
         Assert.Contains("Publish-DesktopBeautifierInstaller.ps1", workflow);
         Assert.Contains("-SkipCertificateImport", workflow);
         Assert.Contains("-NoAutoRecovery", workflow);
         Assert.Contains("DesktopBeautifierSetup-*-x64.exe", workflow);
-        Assert.Contains("actions/upload-artifact@v4", workflow);
+        Assert.Contains("$($installer.FullName)", workflow);
+        Assert.DoesNotContain("$relativePath", workflow);
+        Assert.Contains("actions/upload-artifact@v7", workflow);
+        Assert.Contains("if: always()", workflow);
+        Assert.Contains("publish/ci/*.log", workflow);
         Assert.Contains("gh release view", workflow);
         Assert.Contains("gh release upload", workflow);
         Assert.Contains("gh release create", workflow);

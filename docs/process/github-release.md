@@ -16,14 +16,14 @@ workflow 文件位于 `.github/workflows/release.yml`。
 触发方式：
 
 - 手动触发：在 GitHub 仓库的 Actions 页面运行 `Desktop Beautifier Release`。
-- tag 触发：推送 `v<四段版本号>` 格式的 tag，例如 `v1.1.2.17`。
+- tag 触发：推送 `v<四段版本号>` 格式的 tag，例如 `v1.1.2.18`。
 
-tag 触发时，tag 必须和 `Directory.Build.props` 中的产品版本一致。例如产品版本是 `1.1.2.17` 时，只接受 `v1.1.2.17`。
+tag 触发时，tag 必须和 `Directory.Build.props` 中的产品版本一致。例如产品版本是 `1.1.2.18` 时，只接受 `v1.1.2.18`。
 
 流水线步骤：
 
 1. 拉取仓库代码。
-2. 使用 `actions/setup-dotnet@v4` 准备 `.NET 8`。
+2. 使用 `actions/setup-dotnet@v5` 准备 `.NET 8`。
 3. 使用 `choco install innosetup --no-progress -y` 安装 Inno Setup。
 4. 从 `Directory.Build.props` 读取四段产品版本号。
 5. 调用 `scripts/Publish-DesktopBeautifierInstaller.ps1` 生成安装包。
@@ -59,7 +59,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass `
 
 GitHub Actions 会自动准备：
 
-- `.NET 8`：通过 `actions/setup-dotnet@v4`。
+- `.NET 8`：通过 `actions/setup-dotnet@v5`。
 - Inno Setup：通过 Chocolatey 安装。
 - Visual Studio / Windows SDK：使用 `windows-latest` runner 自带环境。
 
