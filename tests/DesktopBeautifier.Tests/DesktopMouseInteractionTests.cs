@@ -79,4 +79,26 @@ public sealed class DesktopMouseInteractionTests
     {
         Assert.Equal(expected, DesktopMouseInteraction.ShouldStartKeyboardSession(isInsideMenu));
     }
+
+    [Theory]
+    [InlineData(false, false, false, false, true)]
+    [InlineData(true, false, false, false, false)]
+    [InlineData(false, true, false, false, false)]
+    [InlineData(false, false, true, false, false)]
+    [InlineData(false, false, false, true, false)]
+    public void ShouldOpenDesktopMenu_OnlyOpensOnTrueDesktopBlankRightClick(
+        bool isInsideIcon,
+        bool isInsideFence,
+        bool isInsideMenu,
+        bool isDragging,
+        bool expected)
+    {
+        Assert.Equal(
+            expected,
+            DesktopMouseInteraction.ShouldOpenDesktopMenu(
+                isInsideIcon,
+                isInsideFence,
+                isInsideMenu,
+                isDragging));
+    }
 }

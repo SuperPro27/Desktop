@@ -43,4 +43,16 @@ public static class DesktopMouseInteraction
     {
         return !isInsideMenu;
     }
+
+    public static bool ShouldOpenDesktopMenu(
+        bool isInsideIcon,
+        bool isInsideFence,
+        bool isInsideMenu,
+        bool isDragging)
+    {
+        return !isInsideIcon &&
+            !isInsideFence &&
+            !isInsideMenu &&
+            !isDragging;
+    }
 }

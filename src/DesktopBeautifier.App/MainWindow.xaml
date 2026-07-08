@@ -166,6 +166,44 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
+        <Canvas x:Name="DesktopMenuOverlay"
+                Panel.ZIndex="999"
+                Width="{Binding ActualWidth, ElementName=DesktopSurface}"
+                Height="{Binding ActualHeight, ElementName=DesktopSurface}"
+                Background="Transparent"
+                Visibility="Collapsed"
+                MouseLeftButtonDown="OnDesktopMenuOverlayMouseLeftButtonDown"
+                MouseRightButtonDown="OnDesktopMenuOverlayMouseRightButtonDown">
+            <Border x:Name="DesktopMenuPanel"
+                    Width="190"
+                    Background="{DynamicResource FenceMenuBackgroundBrush}"
+                    BorderBrush="{DynamicResource FenceBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="3"
+                    MouseLeftButtonDown="OnDesktopMenuPanelMouseButtonDown"
+                    MouseRightButtonDown="OnDesktopMenuPanelMouseButtonDown">
+                <StackPanel>
+                    <Button x:Name="DesktopNewFenceButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            Click="OnDesktopMenuNewFenceClick" />
+                    <Button x:Name="DesktopRefreshButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            Click="OnDesktopMenuRefreshClick" />
+                    <Button x:Name="DesktopSettingsButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            Click="OnDesktopMenuSettingsClick" />
+                    <Border Height="1"
+                            Margin="8,3"
+                            Background="{DynamicResource FenceHeaderBorderBrush}" />
+                    <Button x:Name="DesktopShowIconsButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            Click="OnDesktopMenuShowIconsClick" />
+                    <Button x:Name="DesktopStartWithWindowsButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            Click="OnDesktopMenuStartWithWindowsClick" />
+                </StackPanel>
+            </Border>
+        </Canvas>
         <Canvas x:Name="FenceMenuOverlay"
                 Panel.ZIndex="1000"
                 Width="{Binding ActualWidth, ElementName=DesktopSurface}"

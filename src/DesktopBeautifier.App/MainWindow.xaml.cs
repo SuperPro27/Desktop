@@ -48,12 +48,15 @@ public partial class MainWindow : Window
     private System.DateTime _lastIconDragOverTrigger = System.DateTime.MinValue;
     private volatile bool _hasSelectedItem;
     private volatile bool _isFenceMenuVisible;
+    private volatile bool _isDesktopMenuVisible;
     private const double FenceMenuWidth = 180;
     private const double FenceMenuHeight = 180;
     private const double FenceSubMenuWidth = 150;
     private const double FenceSubMenuItemHeight = 34;
     private const double CoverMenuWidth = 132;
     private const double CoverMenuHeight = 78;
+    private const double DesktopMenuWidth = 190;
+    private const double DesktopMenuHeight = 184;
 
     public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config, DesktopScanner desktopScanner)
     {
@@ -81,6 +84,10 @@ public partial class MainWindow : Window
         DesktopSurface.AddHandler(
             UIElement.MouseLeftButtonDownEvent,
             new System.Windows.Input.MouseButtonEventHandler(OnDesktopSurfaceMouseLeftButtonDown),
+            handledEventsToo: true);
+        DesktopSurface.AddHandler(
+            UIElement.MouseRightButtonDownEvent,
+            new System.Windows.Input.MouseButtonEventHandler(OnDesktopSurfaceMouseRightButtonDown),
             handledEventsToo: true);
         SourceInitialized += OnSourceInitialized;
         StateChanged += OnWindowStateChanged;
@@ -307,6 +314,7 @@ public partial class MainWindow : Window
     public void ShowCoverMenu(FenceViewModel fence, FenceItemConfig item, System.Windows.Point screenPoint)
     {
         CloseFenceMenu("cover menu opened");
+        CloseDesktopMenu("cover menu opened");
         FocusDesktopSurface();
         _activeCoverMenuFence = fence;
         _activeCoverMenuItem = item;
@@ -324,6 +332,47 @@ public partial class MainWindow : Window
         Canvas.SetLeft(CoverMenuPanel, placement.X);
         Canvas.SetTop(CoverMenuPanel, placement.Y);
         CoverMenuOverlay.Visibility = Visibility.Visible;
+    }
+
+    private void ShowDesktopMenu(System.Windows.Point position)
+    {
+        FocusDesktopSurface();
+        CloseFenceMenu("desktop menu opened");
+        CloseCoverMenu("desktop menu opened");
+        PrepareDesktopMenu(position);
+        DesktopMenuOverlay.Visibility = Visibility.Visible;
+        _isDesktopMenuVisible = true;
+        _keyboardHook ??= GlobalKeyboardHook.Start(OnGlobalKeyboardDown);
+    }
+
+    private void PrepareDesktopMenu(System.Windows.Point position)
+    {
+        var menu = DesktopMenuModel.Create(_config.HideNativeDesktopIcons, _config.StartWithWindows);
+        DesktopNewFenceButton.Content = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.NewFence).Label;
+        DesktopRefreshButton.Content = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.RefreshDesktop).Label;
+        DesktopSettingsButton.Content = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.Settings).Label;
+
+        var showIcons = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.ToggleNativeDesktopIcons);
+        var startWithWindows = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.ToggleStartWithWindows);
+        DesktopShowIconsButton.Content = FormatCheckedMenuLabel(showIcons);
+        DesktopStartWithWindowsButton.Content = FormatCheckedMenuLabel(startWithWindows);
+
+        var placement = FenceMenuPlacement.Clamp(
+            position.X,
+            position.Y,
+            DesktopMenuWidth,
+            DesktopMenuHeight,
+            ScreenPlacementService.GetMonitorCanvasBoundsForPoint(
+                position.X,
+                position.Y,
+                GetCurrentWpfDesktopLayout()));
+        Canvas.SetLeft(DesktopMenuPanel, placement.X);
+        Canvas.SetTop(DesktopMenuPanel, placement.Y);
+    }
+
+    private static string FormatCheckedMenuLabel(DesktopMenuItemModel item)
+    {
+        return item.IsChecked ? $"✓ {item.Label}" : item.Label;
     }
 
     private void SuspendDesktopKeyboardMouseHookForFenceMenu()
@@ -456,7 +505,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var isInsideMenu = IsFenceMenuElement(e.OriginalSource as DependencyObject);
+        var isInsideMenu = IsAnyMenuElement(e.OriginalSource as DependencyObject);
         if (!DesktopMouseInteraction.ShouldStartKeyboardSession(isInsideMenu))
         {
             FenceMenuTrace.Write("Desktop mouse down inside fence menu ignored for keyboard session");
@@ -468,6 +517,16 @@ public partial class MainWindow : Window
         if (FenceMenuOverlay.Visibility == Visibility.Visible && !isInsideMenu)
         {
             CloseFenceMenu("desktop left click");
+        }
+
+        if (DesktopMenuOverlay.Visibility == Visibility.Visible && !isInsideMenu)
+        {
+            CloseDesktopMenu("desktop left click");
+        }
+
+        if (CoverMenuOverlay.Visibility == Visibility.Visible && !isInsideMenu)
+        {
+            CloseCoverMenu("desktop left click");
         }
 
         var isInsideIcon = FindAncestor<FenceItemConfig>(e.OriginalSource as DependencyObject) is not null;
@@ -484,6 +543,26 @@ public partial class MainWindow : Window
         {
             viewModel.ClearSelection();
         }
+    }
+
+    private void OnDesktopSurfaceMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var source = e.OriginalSource as DependencyObject;
+        var isInsideIcon = FindAncestor<FenceItemConfig>(source) is not null;
+        var isInsideFence = FindAncestor<FenceControl>(source) is not null;
+        var isInsideMenu = IsAnyMenuElement(source);
+
+        if (!DesktopMouseInteraction.ShouldOpenDesktopMenu(
+            isInsideIcon,
+            isInsideFence,
+            isInsideMenu,
+            _isDesktopDragSurfaceActive))
+        {
+            return;
+        }
+
+        ShowDesktopMenu(e.GetPosition(this));
+        e.Handled = true;
     }
 
     public void ClearSelectionFromFenceMouseDown(bool isInsideIcon, bool isFenceContentBlank)
@@ -747,6 +826,11 @@ public partial class MainWindow : Window
             CloseCoverMenu("window deactivated");
         }
 
+        if (DesktopMenuOverlay.Visibility == Visibility.Visible)
+        {
+            CloseDesktopMenu("window deactivated");
+        }
+
         if (FenceInteractionPolicy.ShouldEndKeyboardSessionOnWindowDeactivated())
         {
             EndDesktopKeyboardSession();
@@ -805,6 +889,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (e.Key == System.Windows.Input.Key.Escape && DesktopMenuOverlay.Visibility == Visibility.Visible)
+        {
+            CloseDesktopMenu("escape key");
+            e.Handled = true;
+            return;
+        }
+
         var command = DesktopKeyboardShortcuts.FromKey(e.Key, System.Windows.Input.Keyboard.Modifiers);
         if (!ShouldHandleKeyboardCommand(command))
         {
@@ -812,6 +903,36 @@ public partial class MainWindow : Window
         }
 
         HandleKeyboardCommand(command);
+        e.Handled = true;
+    }
+
+    private void OnDesktopMenuOverlayMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (DataContext is MainViewModel viewModel &&
+            DesktopMouseInteraction.ShouldClearSelection(false, false, false, _isDesktopDragSurfaceActive))
+        {
+            viewModel.ClearSelection();
+        }
+
+        CloseDesktopMenu("overlay left click");
+        e.Handled = true;
+    }
+
+    private void OnDesktopMenuOverlayMouseRightButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        var position = e.GetPosition(this);
+        var shouldReplay = FenceMenuInteractionPolicy.ShouldReplayRightClickAfterOverlayClose(
+            IsDesktopMenuElement(e.OriginalSource as DependencyObject));
+        CloseDesktopMenu("overlay right click");
+        e.Handled = true;
+        if (shouldReplay)
+        {
+            ReplayRightClickAfterOverlayClose(position);
+        }
+    }
+
+    private void OnDesktopMenuPanelMouseButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
         e.Handled = true;
     }
 
@@ -973,6 +1094,52 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnDesktopMenuNewFenceClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("new fence command");
+        if (DataContext is MainViewModel mainViewModel)
+        {
+            mainViewModel.AddFence();
+            RequestSave();
+        }
+    }
+
+    private void OnDesktopMenuRefreshClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("refresh command");
+        if (SyncDesktopItemsFromScanner())
+        {
+            RequestSave();
+        }
+    }
+
+    private void OnDesktopMenuSettingsClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("settings command");
+        if (System.Windows.Application.Current is App app)
+        {
+            app.ShowSettingsWindow(this, _config, SettingsWindowSection.Visual);
+        }
+    }
+
+    private void OnDesktopMenuShowIconsClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("show icons command");
+        if (System.Windows.Application.Current is App app)
+        {
+            app.SetNativeDesktopIconsVisible(_config.HideNativeDesktopIcons, this, _config);
+        }
+    }
+
+    private void OnDesktopMenuStartWithWindowsClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("startup command");
+        if (System.Windows.Application.Current is App app)
+        {
+            app.SetStartWithWindows(!_config.StartWithWindows, this, _config);
+        }
+    }
+
     private void ShowFenceSubMenu(FenceMenuItemKind parentKind, double topOffset)
     {
         if (_activeFenceMenuFence is null)
@@ -1057,6 +1224,13 @@ public partial class MainWindow : Window
         StopDesktopKeyboardSessionIfIdle();
     }
 
+    private void CloseDesktopMenu(string reason = "unknown")
+    {
+        DesktopMenuOverlay.Visibility = Visibility.Collapsed;
+        _isDesktopMenuVisible = false;
+        StopDesktopKeyboardSessionIfIdle();
+    }
+
     private void CloseCoverMenu(string reason = "unknown")
     {
         CoverMenuOverlay.Visibility = Visibility.Collapsed;
@@ -1103,6 +1277,16 @@ public partial class MainWindow : Window
         if (FindAncestor<FenceControl>(source) is FenceControl { DataContext: FenceViewModel fence })
         {
             ShowFenceMenu(fence, position);
+            return;
+        }
+
+        if (DesktopMouseInteraction.ShouldOpenDesktopMenu(
+            isInsideIcon: false,
+            isInsideFence: false,
+            isInsideMenu: IsAnyMenuElement(source),
+            isDragging: _isDesktopDragSurfaceActive))
+        {
+            ShowDesktopMenu(position);
         }
     }
 
@@ -1229,6 +1413,12 @@ public partial class MainWindow : Window
         if (CoverMenuOverlay.Visibility == Visibility.Visible)
         {
             CloseCoverMenu("cancel key");
+            return;
+        }
+
+        if (DesktopMenuOverlay.Visibility == Visibility.Visible)
+        {
+            CloseDesktopMenu("cancel key");
             return;
         }
 
@@ -1365,7 +1555,7 @@ public partial class MainWindow : Window
         var shouldHandle = DesktopKeyboardCapturePolicy.ShouldHandleCommand(
             _desktopKeyboardSessionActive,
             _hasSelectedItem,
-            _isFenceMenuVisible,
+            _isFenceMenuVisible || _isDesktopMenuVisible,
             command);
 
         if (!shouldHandle)
@@ -1382,12 +1572,17 @@ public partial class MainWindow : Window
         return DesktopKeyboardCapturePolicy.ShouldHandleCommand(
             _desktopKeyboardSessionActive,
             DataContext is MainViewModel viewModel && viewModel.GetSelectedItem() is not null,
-            FenceMenuOverlay.Visibility == Visibility.Visible,
+            FenceMenuOverlay.Visibility == Visibility.Visible || DesktopMenuOverlay.Visibility == Visibility.Visible,
             command);
     }
 
     private bool HasDesktopKeyboardInteraction()
     {
+        if (DesktopMenuOverlay.Visibility == Visibility.Visible)
+        {
+            return true;
+        }
+
         return _desktopKeyboardSessionActive &&
             ((DataContext is MainViewModel viewModel && viewModel.GetSelectedItem() is not null) ||
                 FenceMenuOverlay.Visibility == Visibility.Visible);
@@ -1403,6 +1598,11 @@ public partial class MainWindow : Window
         if (FenceMenuOverlay.Visibility == Visibility.Visible)
         {
             CloseFenceMenu("keyboard session global mouse down");
+        }
+
+        if (DesktopMenuOverlay.Visibility == Visibility.Visible)
+        {
+            CloseDesktopMenu("keyboard session global mouse down");
         }
 
         if (DataContext is MainViewModel viewModel)
@@ -1583,6 +1783,21 @@ public partial class MainWindow : Window
         return false;
     }
 
+    private bool IsDesktopMenuElement(DependencyObject? source)
+    {
+        while (source is not null)
+        {
+            if (source == DesktopMenuPanel)
+            {
+                return true;
+            }
+
+            source = GetParent(source);
+        }
+
+        return false;
+    }
+
     private bool IsCoverMenuElement(DependencyObject? source)
     {
         while (source is not null)
@@ -1596,6 +1811,13 @@ public partial class MainWindow : Window
         }
 
         return false;
+    }
+
+    private bool IsAnyMenuElement(DependencyObject? source)
+    {
+        return IsFenceMenuElement(source) ||
+            IsDesktopMenuElement(source) ||
+            IsCoverMenuElement(source);
     }
 
     private static bool TryGetDraggedFenceItem(System.Windows.DragEventArgs e, out string sourceFenceId, out string sourceItemId)

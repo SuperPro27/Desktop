@@ -247,6 +247,63 @@ public partial class App : System.Windows.Application
         };
     }
 
+    public void ShowSettingsWindow(MainWindow window, AppConfig config, SettingsWindowSection section)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            if (_settingsWindow is { IsVisible: true })
+            {
+                _settingsWindow.ShowSection(section);
+                _settingsWindow.Activate();
+                return;
+            }
+
+            _settingsWindow = new SettingsWindow(config, () =>
+            {
+                window.ApplyTheme();
+                _systemEffectsController?.ApplyCurrentState(force: true);
+                window.RequestSave();
+            }, section);
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            window.ShowWindowOnPrimary(_settingsWindow);
+        });
+    }
+
+    public void SetNativeDesktopIconsVisible(bool visible, MainWindow window, AppConfig config)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            config.HideNativeDesktopIcons = !visible;
+            if (config.HideNativeDesktopIcons)
+            {
+                HideNativeDesktopIcons();
+            }
+            else
+            {
+                RestoreNativeDesktopIcons();
+            }
+
+            window.RequestSave();
+        });
+    }
+
+    public void SetStartWithWindows(bool enabled, MainWindow window, AppConfig config)
+    {
+        Dispatcher.Invoke(() =>
+        {
+            try
+            {
+                _startupLaunch.SetEnabled(enabled);
+                config.StartWithWindows = enabled;
+                window.RequestSave();
+            }
+            catch
+            {
+                config.StartWithWindows = _startupLaunch.IsEnabled();
+            }
+        });
+    }
+
     private Drawing.Icon GetAppIcon()
     {
         _appIcon ??= LoadAppIcon() ?? Drawing.SystemIcons.Application;
