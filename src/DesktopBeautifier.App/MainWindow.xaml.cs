@@ -1836,8 +1836,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var scheduled = _config.Theme.LowResourceMode ? requests.Take(32).ToList() : requests;
-        _ = LoadItemImagesAsync(scheduled, _imageLoadCancellation.Token);
+        _ = LoadItemImagesAsync(requests, _imageLoadCancellation.Token);
     }
 
     private async Task LoadItemImagesAsync(

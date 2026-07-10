@@ -47,9 +47,13 @@ public sealed class ItemImageLoadService : IDisposable
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
-        var concurrency = lowResourceMode ? 1 : _workers.Length;
-        using var gate = new SemaphoreSlim(concurrency, concurrency);
-        var tasks = requests.Select(async request =>
+        var requestList = requests as IReadOnlyList<ItemImageLoadRequest> ?? requests.ToList();
+        var schedule = ItemImageLoadPolicy.CreateSchedule(
+            requestList,
+            lowResourceMode,
+            _workers.Length);
+        using var gate = new SemaphoreSlim(schedule.MaxConcurrency, schedule.MaxConcurrency);
+        var tasks = schedule.Requests.Select(async request =>
         {
             await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try

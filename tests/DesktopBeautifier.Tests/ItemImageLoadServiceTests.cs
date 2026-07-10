@@ -9,6 +9,27 @@ namespace DesktopBeautifier.Tests;
 public sealed class ItemImageLoadServiceTests
 {
     [Fact]
+    public void CreateSchedule_LowResourceModeKeepsEveryRequestAndUsesSingleWorker()
+    {
+        var requests = Enumerable.Range(0, 40)
+            .Select(index =>
+            {
+                var item = new FenceItemConfig { Path = $"C:/test/item-{index}.lnk" };
+                return new ItemImageLoadRequest(item, item.Path, null, "grid");
+            })
+            .ToList();
+
+        var schedule = ItemImageLoadPolicy.CreateSchedule(
+            requests,
+            lowResourceMode: true,
+            availableWorkerCount: 4);
+
+        Assert.Equal(40, schedule.Requests.Count);
+        Assert.Equal(requests, schedule.Requests);
+        Assert.Equal(1, schedule.MaxConcurrency);
+    }
+
+    [Fact]
     public async Task LoadAsync_MissingItemCompletesWithFallbackWithoutThrowing()
     {
         var item = new FenceItemConfig { Path = "C:/missing/item-does-not-exist.lnk" };
