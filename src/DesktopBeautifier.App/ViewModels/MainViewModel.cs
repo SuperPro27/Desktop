@@ -218,8 +218,18 @@ public sealed class MainViewModel
 
     public bool SyncDesktopItems(IEnumerable<FenceItemConfig> scannedDesktopItems)
     {
+        var items = scannedDesktopItems.ToList();
+        var knownPaths = AllItems().Select(item => item.Path).ToArray();
+        var existingPaths = knownPaths
+            .Where(PathExists)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return SyncDesktopItems(new DesktopScanResult(items, existingPaths));
+    }
+
+    public bool SyncDesktopItems(DesktopScanResult scanResult)
+    {
         var changed = false;
-        var scannedItems = scannedDesktopItems.ToList();
+        var scannedItems = scanResult.Items;
         var scannedPaths = scannedItems
             .Select(item => item.Path)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -236,7 +246,7 @@ public sealed class MainViewModel
         foreach (var fence in Fences)
         {
             foreach (var item in fence.Items
-                .Where(item => !scannedPaths.Contains(item.Path) && !PathExists(item.Path))
+                .Where(item => !scannedPaths.Contains(item.Path) && !scanResult.ExistingKnownPaths.Contains(item.Path))
                 .Select(item => item.Id)
                 .ToList())
             {
@@ -247,6 +257,9 @@ public sealed class MainViewModel
         var virtualPaths = DesktopItems
             .Select(item => item.Path)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var desktopItemsByPath = DesktopItems
+            .GroupBy(item => item.Path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
         foreach (var item in scannedItems)
         {
             if (fencedPaths.Contains(item.Path))
@@ -254,9 +267,7 @@ public sealed class MainViewModel
                 continue;
             }
 
-            var existingItem = DesktopItems.FirstOrDefault(candidate =>
-                string.Equals(candidate.Path, item.Path, StringComparison.OrdinalIgnoreCase));
-            if (existingItem is not null)
+            if (desktopItemsByPath.TryGetValue(item.Path, out var existingItem))
             {
                 changed |= UpdateItem(existingItem, item);
                 continue;
@@ -278,9 +289,19 @@ public sealed class MainViewModel
             ApplyDesktopItemLayout(DesktopItems[^1], DesktopItems.Count - 1);
             changed = true;
             virtualPaths.Add(item.Path);
+            desktopItemsByPath[item.Path] = DesktopItems[^1];
         }
 
         return changed;
+    }
+
+    public IReadOnlyList<string> GetKnownItemPaths()
+    {
+        return AllItems()
+            .Select(item => item.Path)
+            .Where(path => !string.IsNullOrWhiteSpace(path))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 
     public void ResetVirtualDesktopLayout(IEnumerable<FenceItemConfig> scannedDesktopItems)
@@ -421,33 +442,99 @@ public sealed class MainViewModel
         double desktopWidth,
         double desktopHeight,
         bool enableSnap = true,
-        FenceSnapMode snapMode = FenceSnapMode.Move)
+        FenceSnapMode snapMode = FenceSnapMode.Move,
+        FenceSnapState? snapState = null)
+    {
+        return SetFenceBoundsCore(
+            fence,
+            x,
+            y,
+            width,
+            height,
+            desktopWidth,
+            desktopHeight,
+            enableSnap,
+            snapMode,
+            commit: true,
+            snapState: snapState);
+    }
+
+    public bool PreviewFenceBounds(
+        FenceViewModel fence,
+        double x,
+        double y,
+        double width,
+        double height,
+        double desktopWidth,
+        double desktopHeight,
+        FenceSnapMode snapMode,
+        FenceSnapState? snapState = null)
+    {
+        return SetFenceBoundsCore(
+            fence,
+            x,
+            y,
+            width,
+            height,
+            desktopWidth,
+            desktopHeight,
+            enableSnap: true,
+            snapMode: snapMode,
+            commit: false,
+            snapState: snapState);
+    }
+
+    private bool SetFenceBoundsCore(
+        FenceViewModel fence,
+        double x,
+        double y,
+        double width,
+        double height,
+        double desktopWidth,
+        double desktopHeight,
+        bool enableSnap,
+        FenceSnapMode snapMode,
+        bool commit,
+        FenceSnapState? snapState = null)
     {
         var requestedBounds = new FenceBounds(x, y, width, height);
         var config = FindFenceConfig(fence);
         var monitorSnapContext = enableSnap && _desktopLayout is not null && config is not null
             ? CreateMonitorSnapContext(config, requestedBounds, snapMode)
             : null;
-        var siblingBounds = GetSiblingBounds(fence, monitorSnapContext?.MonitorId, monitorSnapContext?.CanvasBounds);
+        var siblingBounds = GetSiblingBounds(fence, monitorSnapContext);
         FenceBounds bounds;
         if (enableSnap)
         {
             var snapRequest = monitorSnapContext is null
                 ? requestedBounds
-                : ToLocalBounds(requestedBounds, monitorSnapContext.Value.CanvasBounds);
-            var snapWidth = monitorSnapContext?.CanvasBounds.Width ?? desktopWidth;
-            var snapHeight = monitorSnapContext?.CanvasBounds.Height ?? desktopHeight;
+                : DesktopCoordinateMapper.CanvasToMonitorLocalDip(
+                    requestedBounds,
+                    monitorSnapContext.Value.Monitor,
+                    _desktopLayout!);
+            var snapWidth = monitorSnapContext?.Monitor.DipWidth ?? desktopWidth;
+            var snapHeight = monitorSnapContext?.Monitor.DipHeight ?? desktopHeight;
+            var snapOptions = monitorSnapContext is { } context
+                ? new FenceSnapOptions(
+                    DesktopEdgeDistance: 12 / context.Monitor.DpiScale,
+                    FenceEdgeDistance: 10 / context.Monitor.DpiScale)
+                : null;
             var snapResult = FenceSnapService.AdjustWithGuides(
                 snapRequest,
                 snapWidth,
                 snapHeight,
                 siblingBounds,
-                mode: snapMode);
+                snapOptions,
+                mode: snapMode,
+                state: snapState);
             bounds = snapResult.Bounds;
             if (monitorSnapContext is not null)
             {
-                bounds = ToCanvasBounds(bounds, monitorSnapContext.Value.CanvasBounds);
-                ReplaceSnapGuides(OffsetSnapGuides(snapResult.Guides, monitorSnapContext.Value.CanvasBounds));
+                bounds = DesktopCoordinateMapper.MonitorLocalDipToCanvas(
+                    bounds,
+                    monitorSnapContext.Value.Monitor,
+                    _desktopLayout!);
+                ReplaceSnapGuides(OffsetSnapGuides(snapResult.Guides, monitorSnapContext.Value, _desktopLayout!));
             }
             else
             {
@@ -467,16 +554,22 @@ public sealed class MainViewModel
             Math.Abs(fence.Height - bounds.Height) >= 0.1;
 
         fence.VisualState.IsSnapHighlighted = enableSnap && BoundsDiffer(requestedBounds, bounds);
+        if (!commit)
+        {
+            fence.SetPreviewCanvasBounds(bounds);
+            return changed;
+        }
+
         if (_desktopLayout is not null && config is not null)
         {
             if (snapMode == FenceSnapMode.Resize)
             {
                 var currentMonitor = _desktopLayout.FindWorkArea(config.MonitorId) ?? _desktopLayout.FindPrimaryWorkArea();
-                var monitorCanvasBounds = ToCanvasWorkArea(currentMonitor, _desktopLayout);
-                var relativeBounds = ToLocalBounds(bounds, monitorCanvasBounds);
-                
-                fence.X = relativeBounds.X;
-                fence.Y = relativeBounds.Y;
+                var relativeBounds = DesktopCoordinateMapper.CanvasToMonitorLocalDip(bounds, currentMonitor, _desktopLayout);
+                config.X = relativeBounds.X;
+                config.Y = relativeBounds.Y;
+                config.Width = relativeBounds.Width;
+                config.Height = relativeBounds.Height;
                 fence.SetCanvasBounds(bounds);
             }
             else
@@ -530,7 +623,9 @@ public sealed class MainViewModel
                     IsPrimary = string.Equals(area.MonitorId, savedPrimaryMonitorId, StringComparison.OrdinalIgnoreCase)
                 })
                 .ToList(),
-            layout.VirtualBounds);
+            layout.VirtualBounds,
+            layout.PhysicalVirtualBounds,
+            layout.RootDpiScale);
     }
 
     private static bool HasSameMonitorIds(MonitorLayoutConfig savedLayout, DesktopLayout layout)
@@ -605,28 +700,30 @@ public sealed class MainViewModel
         return changed;
     }
 
-    private List<FenceBounds> GetSiblingBounds(
-        FenceViewModel fence,
-        string? monitorId,
-        FenceBounds? monitorCanvasBounds)
+    private List<FenceBounds> GetSiblingBounds(FenceViewModel fence, MonitorSnapContext? context)
     {
         var siblings = Fences.Where(candidate => !ReferenceEquals(candidate, fence));
-        if (monitorId is not null)
+        if (context is not null)
         {
             siblings = siblings.Where(candidate =>
                 FindFenceConfig(candidate) is { } config &&
-                string.Equals(config.MonitorId, monitorId, StringComparison.OrdinalIgnoreCase));
+                string.Equals(config.MonitorId, context.Value.Monitor.MonitorId, StringComparison.OrdinalIgnoreCase));
         }
 
         return siblings
             .Select(candidate => new FenceBounds(candidate.CanvasX, candidate.CanvasY, candidate.Width, candidate.Height))
-            .Select(bounds => monitorCanvasBounds is null ? bounds : ToLocalBounds(bounds, monitorCanvasBounds.Value))
+            .Select(bounds => context is null
+                ? bounds
+                : DesktopCoordinateMapper.CanvasToMonitorLocalDip(bounds, context.Value.Monitor, _desktopLayout!))
             .ToList();
     }
 
     public void ClearSnapGuides()
     {
-        ActiveSnapGuides.Clear();
+        if (ActiveSnapGuides.Count > 0)
+        {
+            ActiveSnapGuides.Clear();
+        }
     }
 
     private IEnumerable<FenceItemConfig> AllItems()
@@ -676,7 +773,7 @@ public sealed class MainViewModel
             ? SelectMoveTargetMonitor(currentMonitor, requestedBounds)
             : currentMonitor;
         return new MonitorSnapContext(
-            targetMonitor.MonitorId,
+            targetMonitor,
             ToCanvasWorkArea(targetMonitor, _desktopLayout));
     }
 
@@ -710,41 +807,23 @@ public sealed class MainViewModel
 
     private static FenceBounds ToCanvasWorkArea(MonitorWorkArea monitor, DesktopLayout layout)
     {
-        return new FenceBounds(
-            monitor.X - layout.VirtualBounds.X,
-            monitor.Y - layout.VirtualBounds.Y,
-            monitor.Width,
-            monitor.Height);
-    }
-
-    private static FenceBounds ToLocalBounds(FenceBounds bounds, FenceBounds monitorCanvasBounds)
-    {
-        return bounds with
-        {
-            X = bounds.X - monitorCanvasBounds.X,
-            Y = bounds.Y - monitorCanvasBounds.Y
-        };
-    }
-
-    private static FenceBounds ToCanvasBounds(FenceBounds bounds, FenceBounds monitorCanvasBounds)
-    {
-        return bounds with
-        {
-            X = bounds.X + monitorCanvasBounds.X,
-            Y = bounds.Y + monitorCanvasBounds.Y
-        };
+        return DesktopCoordinateMapper.GetMonitorCanvasBounds(monitor, layout);
     }
 
     private static IReadOnlyList<SnapGuide> OffsetSnapGuides(
         IReadOnlyList<SnapGuide> guides,
-        FenceBounds monitorCanvasBounds)
+        MonitorSnapContext context,
+        DesktopLayout layout)
     {
+        var monitorCanvasBounds = context.CanvasBounds;
+        var scale = context.Monitor.DpiScale / layout.RootDpiScale;
         return guides
             .Select(guide => guide with
             {
-                Position = guide.Position + (guide.Orientation == SnapGuideOrientation.Vertical
+                Position = guide.Position * scale + (guide.Orientation == SnapGuideOrientation.Vertical
                     ? monitorCanvasBounds.X
-                    : monitorCanvasBounds.Y)
+                    : monitorCanvasBounds.Y),
+                Length = guide.Length * scale
             })
             .ToList();
     }
@@ -939,6 +1018,11 @@ public sealed class MainViewModel
 
     private void ReplaceSnapGuides(IReadOnlyList<SnapGuide> guides)
     {
+        if (ActiveSnapGuides.Count == guides.Count && ActiveSnapGuides.SequenceEqual(guides))
+        {
+            return;
+        }
+
         ActiveSnapGuides.Clear();
         foreach (var guide in guides)
         {
@@ -970,5 +1054,5 @@ public sealed class MainViewModel
         return changed;
     }
 
-    private readonly record struct MonitorSnapContext(string MonitorId, FenceBounds CanvasBounds);
+    private readonly record struct MonitorSnapContext(MonitorWorkArea Monitor, FenceBounds CanvasBounds);
 }

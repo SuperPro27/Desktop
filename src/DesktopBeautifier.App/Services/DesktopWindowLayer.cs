@@ -18,7 +18,7 @@ public readonly record struct DesktopChildPlacement(int X, int Y, int Width, int
 public readonly record struct DesktopZOrderCandidate(
     IntPtr Hwnd,
     string ClassName,
-    string ProcessName,
+    int ProcessId,
     bool IsVisible,
     int Width,
     int Height);
@@ -29,6 +29,8 @@ public sealed class DesktopWindowLayer
     private const int GwlExStyle = -20;
     private static readonly IntPtr HwndTop = new(0);
     private const int SwpNoActivate = 0x0010;
+    private const int SwpNoMove = 0x0002;
+    private const int SwpNoSize = 0x0001;
     private const int SwpShowWindow = 0x0040;
     private const int SwpFrameChanged = 0x0020;
     private const int SwpNoOwnerZOrder = 0x0200;
@@ -110,10 +112,16 @@ public sealed class DesktopWindowLayer
                 Math.Abs((actualRect.Bottom - actualRect.Top) - desiredPlacement.Height) < 2;
         }
 
+        var zOrderCandidates = EnumerateZOrderCandidates().ToList();
         if (!NeedsTopLevelRepair(style, extendedStyle, parent != IntPtr.Zero) && hasCorrectPosition)
         {
-            LastStatus = $"Desktop layer health check ok: hwnd={FormatHwnd(hwnd)}, parent=top-level, rect={DescribeRect(hwnd)}.";
-            return true;
+            if (!NeedsDesktopLayerZOrderRepair(hwnd, zOrderCandidates))
+            {
+                LastStatus = $"Desktop layer health check ok: hwnd={FormatHwnd(hwnd)}, parent=top-level, rect={DescribeRect(hwnd)}.";
+                return true;
+            }
+
+            return RestoreDesktopZOrder(window, zOrderCandidates);
         }
 
         if (parent != IntPtr.Zero)
@@ -122,6 +130,11 @@ public sealed class DesktopWindowLayer
         }
 
         return AttachToDesktop(window, bounds);
+    }
+
+    public bool RestoreDesktopZOrder(Window window)
+    {
+        return RestoreDesktopZOrder(window, EnumerateZOrderCandidates());
     }
 
     public static nint ToDesktopLayerStyle(nint style)
@@ -222,6 +235,28 @@ public sealed class DesktopWindowLayer
             : topmostTaskbarWindow;
     }
 
+    public static bool NeedsDesktopLayerZOrderRepair(
+        IntPtr self,
+        IEnumerable<DesktopZOrderCandidate> zOrderCandidates)
+    {
+        var hasReachedDesktopLayer = false;
+        foreach (var candidate in zOrderCandidates)
+        {
+            if (candidate.Hwnd == self)
+            {
+                hasReachedDesktopLayer = true;
+                continue;
+            }
+
+            if (hasReachedDesktopLayer && IsApplicationZOrderCandidate(self, candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     private bool TryAttachToDesktopHost(Window window, IntPtr hwnd)
     {
         var host = FindDesktopHost();
@@ -318,8 +353,7 @@ public sealed class DesktopWindowLayer
             return false;
         }
 
-        _ = GetWindowThreadProcessId(candidate.Hwnd, out var processId);
-        if (processId == Environment.ProcessId)
+        if (candidate.ProcessId == Environment.ProcessId)
         {
             return false;
         }
@@ -350,7 +384,7 @@ public sealed class DesktopWindowLayer
             candidates.Add(new DesktopZOrderCandidate(
                 hwnd,
                 className,
-                string.Empty,
+                GetProcessId(hwnd),
                 IsWindowVisible(hwnd),
                 width,
                 height));
@@ -358,6 +392,38 @@ public sealed class DesktopWindowLayer
         }, IntPtr.Zero);
 
         return candidates;
+    }
+
+    private bool RestoreDesktopZOrder(
+        Window window,
+        IEnumerable<DesktopZOrderCandidate> zOrderCandidates)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            LastStatus = "Desktop layer Z-order restore skipped: main HWND is zero.";
+            return false;
+        }
+
+        var insertAfter = ChooseDesktopLayerInsertAfter(hwnd, zOrderCandidates);
+        var restored = SetWindowPos(
+            hwnd,
+            insertAfter,
+            0,
+            0,
+            0,
+            0,
+            SwpNoMove | SwpNoSize | SwpNoActivate | SwpNoOwnerZOrder);
+        LastStatus = restored
+            ? $"Desktop layer Z-order restored: hwnd={FormatHwnd(hwnd)}, insertAfter={DescribeWindow(insertAfter)}."
+            : $"Desktop layer Z-order restore failed: hwnd={FormatHwnd(hwnd)}, insertAfter={DescribeWindow(insertAfter)}.";
+        return restored;
+    }
+
+    private static int GetProcessId(IntPtr hwnd)
+    {
+        _ = GetWindowThreadProcessId(hwnd, out var processId);
+        return unchecked((int)processId);
     }
 
     private void InstallMouseActivateHook(IntPtr hwnd)

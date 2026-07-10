@@ -124,7 +124,7 @@
                                     PreviewMouseLeftButtonDown="OnItemMouseLeftButtonDown"
                                     MouseMove="OnItemMouseMove"
                                     MouseLeftButtonUp="OnItemMouseLeftButtonUp"
-                                    PreviewMouseRightButtonDown="OnItemMouseRightButtonDown"
+                                    PreviewMouseRightButtonUp="OnItemMouseRightButtonUp"
                                     SnapsToDevicePixels="True">
                                 <Border.Style>
                                     <Style TargetType="Border">
@@ -163,21 +163,13 @@
                                                 </Style.Triggers>
                                             </Style>
                                         </StackPanel.Style>
-                                        <Image Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        <Image Source="{Binding IconSource}"
+                                               Width="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                Height="{Binding DataContext.IconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                                HorizontalAlignment="Center"
                                                Stretch="UniformToFill"
                                                SnapsToDevicePixels="True"
-                                               RenderOptions.BitmapScalingMode="HighQuality">
-                                            <Image.Source>
-                                                <MultiBinding Converter="{StaticResource FenceItemImageConverter}">
-                                                    <Binding Path="CoverImagePath" />
-                                                    <Binding Path="Path" />
-                                                    <Binding Path="DataContext.ViewMode"
-                                                             RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
-                                                </MultiBinding>
-                                            </Image.Source>
-                                        </Image>
+                                               RenderOptions.BitmapScalingMode="HighQuality" />
                                         <TextBlock Text="{Binding DisplayName}"
                                                    Visibility="{Binding DataContext.ShowLabels, RelativeSource={RelativeSource AncestorType=ItemsControl}, Converter={StaticResource BooleanToVisibilityConverter}}"
                                                    Foreground="#FFFFFFFF"
@@ -228,6 +220,7 @@
                               HorizontalAlignment="Right"
                               VerticalAlignment="Bottom"
                               Cursor="SizeNWSE"
+                              DragStarted="OnResizeDragStarted"
                               DragDelta="OnResizeDragDelta"
                               DragCompleted="OnResizeDragCompleted">
                 <primitives:Thumb.Template>

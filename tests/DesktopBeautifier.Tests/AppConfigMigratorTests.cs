@@ -62,6 +62,37 @@ public sealed class AppConfigMigratorTests
     }
 
     [Fact]
+    public void Migrate_WhenVersionThree_RebuildsMonitorSnapshotWithoutScalingFenceBounds()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Version = 3;
+        config.Fences[0].MonitorId = @"\\.\DISPLAY2";
+        config.Fences[0].X = 125;
+        config.Fences[0].Y = 80;
+        config.Fences[0].Width = 360;
+        config.Fences[0].Height = 240;
+        config.MonitorLayout.PrimaryMonitorId = @"\\.\DISPLAY1";
+        config.MonitorLayout.WorkAreas.Add(new MonitorWorkAreaConfig
+        {
+            MonitorId = @"\\.\DISPLAY1",
+            Width = 6400,
+            Height = 3808,
+            DpiScale = 1
+        });
+
+        var changed = AppConfigMigrator.Migrate(config);
+
+        Assert.True(changed);
+        Assert.Equal(4, config.Version);
+        Assert.Empty(config.MonitorLayout.WorkAreas);
+        Assert.Equal(125, config.Fences[0].X);
+        Assert.Equal(80, config.Fences[0].Y);
+        Assert.Equal(360, config.Fences[0].Width);
+        Assert.Equal(240, config.Fences[0].Height);
+        Assert.Equal(@"\\.\DISPLAY2", config.Fences[0].MonitorId);
+    }
+
+    [Fact]
     public void Migrate_WhenFenceListIsEmpty_AddsDefaultFence()
     {
         var config = AppConfig.CreateDefault();

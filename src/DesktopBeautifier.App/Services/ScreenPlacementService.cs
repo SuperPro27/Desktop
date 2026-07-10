@@ -64,11 +64,7 @@ public static class ScreenPlacementService
 
     private static FenceBounds ToCanvasBounds(MonitorWorkArea monitor, DesktopLayout layout)
     {
-        return new FenceBounds(
-            monitor.X - layout.VirtualBounds.X,
-            monitor.Y - layout.VirtualBounds.Y,
-            monitor.Width,
-            monitor.Height);
+        return DesktopCoordinateMapper.GetMonitorCanvasBounds(monitor, layout);
     }
 
     private static bool Contains(FenceBounds bounds, double x, double y)

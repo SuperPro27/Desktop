@@ -14,6 +14,12 @@ public sealed class PathIconConverter : IValueConverter
 {
     private static readonly ShellIconService IconService = new();
     private static readonly ConcurrentDictionary<IconCacheKey, ImageSource?> Cache = new();
+    private static readonly ConcurrentQueue<IconCacheKey> CacheOrder = new();
+    private static readonly Lazy<ImageSource> FallbackImage = new(
+        CreateFallbackImageSource,
+        LazyThreadSafetyMode.ExecutionAndPublication);
+    public const int CacheCapacity = 256;
+    public static ImageSource FallbackImageSource => FallbackImage.Value;
 
     public object? Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
@@ -22,13 +28,52 @@ public sealed class PathIconConverter : IValueConverter
             return null;
         }
 
-        var cacheKey = CreateCacheKey(path);
-        return Cache.GetOrAdd(cacheKey, CreateImageSource);
+        return LoadImageSource(path);
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
     {
         throw new NotSupportedException();
+    }
+
+    public static ImageSource? LoadImageSource(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            return null;
+        }
+
+        try
+        {
+            var cacheKey = CreateCacheKey(path);
+            if (Cache.TryGetValue(cacheKey, out var cached))
+            {
+                return cached ?? FallbackImageSource;
+            }
+
+            var created = CreateImageSource(cacheKey);
+            if (created is null)
+            {
+                return FallbackImageSource;
+            }
+
+            Cache[cacheKey] = created;
+            CacheOrder.Enqueue(cacheKey);
+            TrimCache();
+            return created;
+        }
+        catch (Exception)
+        {
+            return FallbackImageSource;
+        }
+    }
+
+    private static void TrimCache()
+    {
+        while (Cache.Count > CacheCapacity && CacheOrder.TryDequeue(out var oldest))
+        {
+            Cache.TryRemove(oldest, out _);
+        }
     }
 
     private static ImageSource? CreateImageSource(IconCacheKey cacheKey)
@@ -39,6 +84,16 @@ public sealed class PathIconConverter : IValueConverter
             return null;
         }
 
+        var source = Imaging.CreateBitmapSourceFromHIcon(
+            icon.Handle,
+            System.Windows.Int32Rect.Empty,
+            BitmapSizeOptions.FromWidthAndHeight(128, 128));
+        return IconImageNormalizer.Normalize(source, 128);
+    }
+
+    private static ImageSource CreateFallbackImageSource()
+    {
+        using var icon = (Icon)SystemIcons.Application.Clone();
         var source = Imaging.CreateBitmapSourceFromHIcon(
             icon.Handle,
             System.Windows.Int32Rect.Empty,

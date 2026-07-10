@@ -10,6 +10,7 @@
     <AssemblyName>DesktopBeautifier</AssemblyName>
     <RootNamespace>DesktopBeautifier</RootNamespace>
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
   </PropertyGroup>
 
   <ItemGroup>

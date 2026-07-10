@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Json.Serialization;
+using System.Windows.Media;
 
 namespace DesktopBeautifier.Models;
 
@@ -12,6 +13,7 @@ public sealed class FenceItemConfig : INotifyPropertyChanged
     private string? _coverImagePath;
     private double _canvasX = 28;
     private double _canvasY = 28;
+    private ImageSource? _iconSource;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -115,6 +117,22 @@ public sealed class FenceItemConfig : INotifyPropertyChanged
             }
 
             _isSelected = value;
+            OnPropertyChanged();
+        }
+    }
+
+    [JsonIgnore]
+    public ImageSource? IconSource
+    {
+        get => _iconSource;
+        set
+        {
+            if (ReferenceEquals(_iconSource, value))
+            {
+                return;
+            }
+
+            _iconSource = value;
             OnPropertyChanged();
         }
     }

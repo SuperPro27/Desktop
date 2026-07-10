@@ -77,7 +77,8 @@ public partial class App : System.Windows.Application
 
         WriteStartupTrace("Scan desktop");
         var desktopScanner = DesktopScanner.CreateDefault();
-        var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, desktopScanner.Scan()).ToList();
+        var initialScan = await desktopScanner.ScanAsync();
+        var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, initialScan.Items).ToList();
         WriteStartupTrace($"Desktop scan completed count={desktopItems.Count}");
 
         WriteStartupTrace("Create MainWindow");
@@ -146,6 +147,7 @@ public partial class App : System.Windows.Application
                 {
                     _settingsWindow.ShowSection(section);
                     _settingsWindow.Activate();
+                    window.ScheduleDesktopLayerZOrderRestore();
                     return;
                 }
 
@@ -155,7 +157,11 @@ public partial class App : System.Windows.Application
                     _systemEffectsController?.ApplyCurrentState(force: true);
                     window.RequestSave();
                 }, section);
-                _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+                _settingsWindow.Closed += (_, _) =>
+                {
+                    _settingsWindow = null;
+                    window.ScheduleDesktopLayerZOrderRestore();
+                };
                 window.ShowWindowOnPrimary(_settingsWindow);
             });
         }
@@ -255,6 +261,7 @@ public partial class App : System.Windows.Application
             {
                 _settingsWindow.ShowSection(section);
                 _settingsWindow.Activate();
+                window.ScheduleDesktopLayerZOrderRestore();
                 return;
             }
 
@@ -264,7 +271,11 @@ public partial class App : System.Windows.Application
                 _systemEffectsController?.ApplyCurrentState(force: true);
                 window.RequestSave();
             }, section);
-            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            _settingsWindow.Closed += (_, _) =>
+            {
+                _settingsWindow = null;
+                window.ScheduleDesktopLayerZOrderRestore();
+            };
             window.ShowWindowOnPrimary(_settingsWindow);
         });
     }

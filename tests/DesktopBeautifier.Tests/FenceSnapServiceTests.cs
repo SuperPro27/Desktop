@@ -125,6 +125,50 @@ public sealed class FenceSnapServiceTests
     }
 
     [Fact]
+    public void Adjust_SelectsNearestSiblingIndependentOfEnumerationOrder()
+    {
+        var requested = new FenceBounds(492, 100, 200, 160);
+        var near = new FenceBounds(500, 100, 200, 160);
+        var far = new FenceBounds(482, 100, 200, 160);
+
+        var first = FenceSnapService.Adjust(requested, 1200, 900, [far, near]);
+        var second = FenceSnapService.Adjust(requested, 1200, 900, [near, far]);
+
+        Assert.Equal(500, first.X);
+        Assert.Equal(first, second);
+    }
+
+    [Fact]
+    public void AdjustWithGuides_MoveModeKeepsSnapUntilReleaseThresholdIsCrossed()
+    {
+        var state = new FenceSnapState();
+        var sibling = new FenceBounds(500, 100, 200, 160);
+
+        var snapped = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(494, 100, 200, 160),
+            1200,
+            900,
+            [sibling],
+            state: state);
+        var held = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(512, 100, 200, 160),
+            1200,
+            900,
+            [sibling],
+            state: state);
+        var released = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(522, 100, 200, 160),
+            1200,
+            900,
+            [sibling],
+            state: state);
+
+        Assert.Equal(500, snapped.Bounds.X);
+        Assert.Equal(500, held.Bounds.X);
+        Assert.Equal(522, released.Bounds.X);
+    }
+
+    [Fact]
     public void AdjustWithGuides_ResizeModeSnapsRightAndBottomEdgesToDesktop()
     {
         var result = FenceSnapService.AdjustWithGuides(

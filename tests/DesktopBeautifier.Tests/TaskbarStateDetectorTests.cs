@@ -96,4 +96,17 @@ public sealed class TaskbarStateDetectorTests
 
         Assert.False(state.IsStartOpened);
     }
+
+    [Theory]
+    [InlineData("Windows.UI.Core.CoreWindow", "SearchHost", true)]
+    [InlineData("MultitaskingViewFrame", "explorer", true)]
+    [InlineData("Chrome_WidgetWin_1", "chrome", false)]
+    [InlineData("WorkerW", "explorer", false)]
+    public void IsDynamicShellCandidate_FiltersUnrelatedVisibleWindows(
+        string className,
+        string processName,
+        bool expected)
+    {
+        Assert.Equal(expected, TaskbarStateDetector.IsDynamicShellCandidate(className, processName));
+    }
 }

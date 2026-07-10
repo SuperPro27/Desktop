@@ -31,7 +31,8 @@ public static class FenceSnapService
         double desktopHeight,
         IEnumerable<FenceBounds> siblingFences,
         FenceSnapOptions? options = null,
-        FenceSnapMode mode = FenceSnapMode.Move)
+        FenceSnapMode mode = FenceSnapMode.Move,
+        FenceSnapState? state = null)
     {
         var snapOptions = options ?? new FenceSnapOptions();
         var guides = new List<SnapGuide>();
@@ -41,6 +42,7 @@ public static class FenceSnapService
             return AdjustResizeWithGuides(resized, desktopWidth, desktopHeight, siblingFences, snapOptions, guides);
         }
 
+        resized = state?.Apply(resized, guides, snapOptions) ?? resized;
         var snapped = SnapToDesktopEdges(
             resized,
             desktopWidth,
@@ -56,6 +58,7 @@ public static class FenceSnapService
             guides);
         var clamped = FenceBoundary.Clamp(snapped.X, snapped.Y, snapped.Width, snapped.Height, desktopWidth, desktopHeight);
         AddClampGuidesIfNeeded(snapped, clamped, desktopWidth, desktopHeight, guides);
+        state?.Update(requestedBounds, clamped, guides);
         return new FenceSnapResult(clamped, guides);
     }
 
@@ -175,71 +178,62 @@ public static class FenceSnapService
         double desktopHeight,
         List<SnapGuide> guides)
     {
-        var x = bounds.X;
-        var y = bounds.Y;
+        var xCandidate = default(SnapCandidate?);
+        var yCandidate = default(SnapCandidate?);
         foreach (var sibling in siblingFences)
         {
             var siblingLeft = sibling.X;
             var siblingRight = sibling.X + sibling.Width;
             var siblingTop = sibling.Y;
             var siblingBottom = sibling.Y + sibling.Height;
+            ConsiderCandidate(ref xCandidate, bounds.X, siblingLeft, siblingLeft, distance);
+            ConsiderCandidate(ref xCandidate, bounds.X, siblingRight, siblingRight, distance);
+            ConsiderCandidate(ref xCandidate, bounds.X, siblingLeft - bounds.Width, siblingLeft, distance);
+            ConsiderCandidate(ref xCandidate, bounds.X, siblingRight - bounds.Width, siblingRight, distance);
+            ConsiderCandidate(ref yCandidate, bounds.Y, siblingTop, siblingTop, distance);
+            ConsiderCandidate(ref yCandidate, bounds.Y, siblingBottom, siblingBottom, distance);
+            ConsiderCandidate(ref yCandidate, bounds.Y, siblingTop - bounds.Height, siblingTop, distance);
+            ConsiderCandidate(ref yCandidate, bounds.Y, siblingBottom - bounds.Height, siblingBottom, distance);
+        }
 
-            var snappedX = SnapAxis(x, bounds.Width, siblingLeft, siblingRight, distance, out var xGuidePosition);
-            if (Math.Abs(snappedX - x) >= 0.1 && xGuidePosition is not null)
-            {
-                AddGuide(guides, SnapGuideOrientation.Vertical, xGuidePosition.Value, SnapGuideKind.FenceEdge, desktopHeight);
-            }
+        var x = xCandidate?.Position ?? bounds.X;
+        var y = yCandidate?.Position ?? bounds.Y;
+        if (xCandidate is { } horizontal)
+        {
+            AddGuide(guides, SnapGuideOrientation.Vertical, horizontal.Guide, SnapGuideKind.FenceEdge, desktopHeight);
+        }
 
-            x = snappedX;
-
-            var snappedY = SnapAxis(y, bounds.Height, siblingTop, siblingBottom, distance, out var yGuidePosition);
-            if (Math.Abs(snappedY - y) >= 0.1 && yGuidePosition is not null)
-            {
-                AddGuide(guides, SnapGuideOrientation.Horizontal, yGuidePosition.Value, SnapGuideKind.FenceEdge, desktopWidth);
-            }
-
-            y = snappedY;
+        if (yCandidate is { } vertical)
+        {
+            AddGuide(guides, SnapGuideOrientation.Horizontal, vertical.Guide, SnapGuideKind.FenceEdge, desktopWidth);
         }
 
         return bounds with { X = x, Y = y };
     }
 
-    private static double SnapAxis(
-        double position,
-        double size,
-        double siblingStart,
-        double siblingEnd,
-        double distance,
-        out double? guidePosition)
+    private static void ConsiderCandidate(
+        ref SnapCandidate? current,
+        double requestedPosition,
+        double candidatePosition,
+        double guide,
+        double maximumDistance)
     {
-        guidePosition = null;
-        var end = position + size;
-        if (Math.Abs(position - siblingStart) <= distance)
+        var distance = Math.Abs(candidatePosition - requestedPosition);
+        if (distance > maximumDistance)
         {
-            guidePosition = siblingStart;
-            return siblingStart;
+            return;
         }
 
-        if (Math.Abs(position - siblingEnd) <= distance)
+        var candidate = new SnapCandidate(candidatePosition, guide, distance);
+        if (current is null ||
+            candidate.Distance < current.Value.Distance - 0.001 ||
+            (Math.Abs(candidate.Distance - current.Value.Distance) < 0.001 && candidate.Guide < current.Value.Guide))
         {
-            guidePosition = siblingEnd;
-            return siblingEnd;
+            current = candidate;
         }
-
-        if (Math.Abs(end - siblingStart) <= distance)
-        {
-            guidePosition = siblingStart;
-            return siblingStart - size;
-        }
-
-        if (Math.Abs(end - siblingEnd) <= distance)
-        {
-            guidePosition = siblingEnd;
-            return siblingEnd - size;
-        }
-
-        return position;
     }
+
+    private readonly record struct SnapCandidate(double Position, double Guide, double Distance);
 
     private static void AddClampGuidesIfNeeded(
         FenceBounds snapped,
@@ -347,4 +341,54 @@ public static class FenceSnapService
             guides.Add(new SnapGuide(orientation, position, kind, length));
         }
     }
+}
+
+public sealed class FenceSnapState
+{
+    private AxisLock? _xLock;
+    private AxisLock? _yLock;
+
+    public FenceBounds Apply(FenceBounds requested, List<SnapGuide> guides, FenceSnapOptions options)
+    {
+        var releaseDistance = Math.Max(options.DesktopEdgeDistance, options.FenceEdgeDistance) * 1.6;
+        var x = ApplyAxisLock(requested.X, _xLock, releaseDistance, guides);
+        var y = ApplyAxisLock(requested.Y, _yLock, releaseDistance, guides);
+        return requested with { X = x, Y = y };
+    }
+
+    public void Update(FenceBounds requested, FenceBounds snapped, IReadOnlyList<SnapGuide> guides)
+    {
+        _xLock = Math.Abs(requested.X - snapped.X) >= 0.1
+            ? CreateLock(snapped.X, guides.FirstOrDefault(guide => guide.Orientation == SnapGuideOrientation.Vertical))
+            : null;
+        _yLock = Math.Abs(requested.Y - snapped.Y) >= 0.1
+            ? CreateLock(snapped.Y, guides.FirstOrDefault(guide => guide.Orientation == SnapGuideOrientation.Horizontal))
+            : null;
+    }
+
+    private static double ApplyAxisLock(
+        double requested,
+        AxisLock? axisLock,
+        double releaseDistance,
+        List<SnapGuide> guides)
+    {
+        if (axisLock is not { } active || Math.Abs(requested - active.Position) > releaseDistance)
+        {
+            return requested;
+        }
+
+        if (active.Guide is not null && !guides.Contains(active.Guide))
+        {
+            guides.Add(active.Guide);
+        }
+
+        return active.Position;
+    }
+
+    private static AxisLock CreateLock(double position, SnapGuide? guide)
+    {
+        return new AxisLock(position, guide);
+    }
+
+    private sealed record AxisLock(double Position, SnapGuide? Guide);
 }

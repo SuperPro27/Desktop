@@ -98,9 +98,9 @@
                             PreviewMouseLeftButtonDown="OnVirtualItemMouseLeftButtonDown"
                             MouseMove="OnVirtualItemMouseMove"
                             MouseLeftButtonUp="OnVirtualItemMouseLeftButtonUp"
-                            PreviewMouseRightButtonDown="OnVirtualItemMouseRightButtonDown">
+                            PreviewMouseRightButtonUp="OnVirtualItemMouseRightButtonUp">
                         <StackPanel>
-                            <Image Source="{Binding Path, Converter={StaticResource PathIconConverter}}"
+                            <Image Source="{Binding IconSource}"
                                    Width="48"
                                    Height="48"
                                    HorizontalAlignment="Center"

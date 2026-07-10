@@ -7,6 +7,7 @@ namespace DesktopBeautifier.Services;
 
 public sealed class ShellIconService
 {
+    private static readonly object SystemImageListSync = new();
     private const uint ShgfiIcon = 0x000000100;
     private const uint ShgfiLargeIcon = 0x000000000;
     private const uint ShgfiSysIconIndex = 0x000004000;
@@ -100,6 +101,14 @@ public sealed class ShellIconService
     }
 
     private static Icon? TryExtractFromSystemImageList(string path, int desiredPixels)
+    {
+        lock (SystemImageListSync)
+        {
+            return TryExtractFromSystemImageListCore(path, desiredPixels);
+        }
+    }
+
+    private static Icon? TryExtractFromSystemImageListCore(string path, int desiredPixels)
     {
         var attributes = Directory.Exists(path) ? FileAttributeDirectory : FileAttributeNormal;
         var flags = ShgfiSysIconIndex;

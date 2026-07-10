@@ -24,7 +24,7 @@ public sealed class FenceMenuTraceTests
     }
 
     [Fact]
-    public void Write_WhenDiagnosticsEnabled_AppendsLogFile()
+    public async Task Write_WhenDiagnosticsEnabled_AppendsLogFile()
     {
         var directory = CreateTempDirectory();
         try
@@ -32,6 +32,7 @@ public sealed class FenceMenuTraceTests
             FenceMenuTrace.Configure(enabled: true, directory);
 
             FenceMenuTrace.Write("right click");
+            await FenceMenuTrace.FlushAsync();
 
             var log = File.ReadAllText(Path.Combine(directory, "fence-menu-current.log"));
             Assert.Contains("right click", log);

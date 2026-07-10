@@ -8,60 +8,68 @@ public static class IconImageNormalizer
 {
     private const byte AlphaThreshold = 8;
     private const double MaxUpscale = 2.5;
+    private const int EdgePadding = 2;
 
     public static BitmapSource Normalize(BitmapSource source, int canvasPixels)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(canvasPixels, 1);
+
         var formatted = ToBgra32(source);
         var sourceStride = formatted.PixelWidth * 4;
         var sourcePixels = new byte[sourceStride * formatted.PixelHeight];
         formatted.CopyPixels(sourcePixels, sourceStride, 0);
 
-        var bounds = FindAlphaBounds(sourcePixels, formatted.PixelWidth, formatted.PixelHeight);
-        if (bounds is null)
+        var visibleBounds = FindAlphaBounds(sourcePixels, formatted.PixelWidth, formatted.PixelHeight);
+        if (visibleBounds is null)
         {
             return CreateTransparent(canvasPixels);
         }
 
         var maxContentPixels = Math.Max(1, canvasPixels - 16);
         var fitScale = Math.Min(
-            maxContentPixels / (double)bounds.Value.Width,
-            maxContentPixels / (double)bounds.Value.Height);
+            maxContentPixels / (double)visibleBounds.Value.Width,
+            maxContentPixels / (double)visibleBounds.Value.Height);
         var scale = fitScale > 1 ? Math.Min(fitScale, MaxUpscale) : fitScale;
-        var targetWidth = Math.Max(1, (int)Math.Round(bounds.Value.Width * scale));
-        var targetHeight = Math.Max(1, (int)Math.Round(bounds.Value.Height * scale));
-        var offsetX = (canvasPixels - targetWidth) / 2;
-        var offsetY = (canvasPixels - targetHeight) / 2;
+        var cropBounds = AddPadding(
+            visibleBounds.Value,
+            formatted.PixelWidth,
+            formatted.PixelHeight);
+        var visibleTargetWidth = visibleBounds.Value.Width * scale;
+        var visibleTargetHeight = visibleBounds.Value.Height * scale;
+        var offsetX = (canvasPixels - visibleTargetWidth) / 2d -
+            (visibleBounds.Value.X - cropBounds.X) * scale;
+        var offsetY = (canvasPixels - visibleTargetHeight) / 2d -
+            (visibleBounds.Value.Y - cropBounds.Y) * scale;
 
-        var targetStride = canvasPixels * 4;
-        var targetPixels = new byte[targetStride * canvasPixels];
-
-        for (var y = 0; y < targetHeight; y++)
+        var cropped = new CroppedBitmap(formatted, cropBounds);
+        cropped.Freeze();
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.Fant);
+        using (var drawingContext = visual.RenderOpen())
         {
-            for (var x = 0; x < targetWidth; x++)
-            {
-                var sourceX = bounds.Value.X + Math.Min(bounds.Value.Width - 1, (int)(x / scale));
-                var sourceY = bounds.Value.Y + Math.Min(bounds.Value.Height - 1, (int)(y / scale));
-                var sourceOffset = (sourceY * formatted.PixelWidth + sourceX) * 4;
-                var targetOffset = ((offsetY + y) * canvasPixels + offsetX + x) * 4;
-
-                targetPixels[targetOffset] = sourcePixels[sourceOffset];
-                targetPixels[targetOffset + 1] = sourcePixels[sourceOffset + 1];
-                targetPixels[targetOffset + 2] = sourcePixels[sourceOffset + 2];
-                targetPixels[targetOffset + 3] = sourcePixels[sourceOffset + 3];
-            }
+            drawingContext.DrawImage(
+                cropped,
+                new Rect(offsetX, offsetY, cropBounds.Width * scale, cropBounds.Height * scale));
         }
 
-        var normalized = BitmapSource.Create(
+        var normalized = new RenderTargetBitmap(
             canvasPixels,
             canvasPixels,
-            source.DpiX,
-            source.DpiY,
-            PixelFormats.Bgra32,
-            null,
-            targetPixels,
-            targetStride);
+            96,
+            96,
+            PixelFormats.Pbgra32);
+        normalized.Render(visual);
         normalized.Freeze();
         return normalized;
+    }
+
+    private static Int32Rect AddPadding(Int32Rect bounds, int width, int height)
+    {
+        var left = Math.Max(0, bounds.X - EdgePadding);
+        var top = Math.Max(0, bounds.Y - EdgePadding);
+        var right = Math.Min(width, bounds.X + bounds.Width + EdgePadding);
+        var bottom = Math.Min(height, bounds.Y + bounds.Height + EdgePadding);
+        return new Int32Rect(left, top, right - left, bottom - top);
     }
 
     private static BitmapSource ToBgra32(BitmapSource source)
@@ -112,7 +120,7 @@ public static class IconImageNormalizer
             canvasPixels,
             96,
             96,
-            PixelFormats.Bgra32,
+            PixelFormats.Pbgra32,
             null,
             pixels,
             stride);

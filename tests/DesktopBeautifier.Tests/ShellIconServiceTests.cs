@@ -34,6 +34,29 @@ public sealed class ShellIconServiceTests
     }
 
     [Fact]
+    public async Task TryExtractIcon_WhenCalledConcurrently_DoesNotReleaseSharedImageListEarly()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.txt");
+        File.WriteAllText(path, "concurrent icon test");
+        var service = new ShellIconService();
+
+        try
+        {
+            var widths = await Task.WhenAll(Enumerable.Range(0, 16).Select(_ => Task.Run(() =>
+            {
+                using var icon = service.TryExtractIcon(path, 64);
+                return icon?.Width;
+            })));
+
+            Assert.All(widths, width => Assert.True(width >= 64));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void TryExtractIcon_WhenIcoPathRequested_ReturnsIcoContent()
     {
         var iconPath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.ico");

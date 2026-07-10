@@ -136,9 +136,27 @@ public sealed class TaskbarStateDetector
     private static IReadOnlyList<TaskbarWindowSnapshot> EnumerateTopLevelWindows()
     {
         var windows = new List<TaskbarWindowSnapshot>();
+        var processNames = new Dictionary<uint, string>();
         EnumWindows((handle, _) =>
         {
-            windows.Add(CreateSnapshot(handle));
+            if (!IsWindowVisible(handle))
+            {
+                return true;
+            }
+
+            var className = GetWindowClassName(handle);
+            GetWindowThreadProcessId(handle, out var processId);
+            if (!processNames.TryGetValue(processId, out var processName))
+            {
+                processName = GetProcessName(processId);
+                processNames[processId] = processName;
+            }
+
+            if (IsDynamicShellCandidate(className, processName))
+            {
+                windows.Add(new TaskbarWindowSnapshot(true, false, className, processName));
+            }
+
             return true;
         }, IntPtr.Zero);
 
@@ -155,14 +173,41 @@ public sealed class TaskbarStateDetector
         try
         {
             _ = GetWindowThreadProcessId(handle, out var processId);
-            return processId == 0
-                ? string.Empty
-                : Process.GetProcessById((int)processId).ProcessName;
+            return GetProcessName(processId);
         }
         catch
         {
             return string.Empty;
         }
+    }
+
+    private static string GetProcessName(uint processId)
+    {
+        if (processId == 0)
+        {
+            return string.Empty;
+        }
+
+        try
+        {
+            return Process.GetProcessById((int)processId).ProcessName;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    public static bool IsDynamicShellCandidate(string className, string processName)
+    {
+        return Contains(className, "Start") ||
+            Contains(className, "Search") ||
+            Contains(className, "MultitaskingViewFrame") ||
+            Contains(className, "TaskView") ||
+            Contains(processName, "StartMenuExperienceHost") ||
+            Contains(processName, "SearchHost") ||
+            Contains(processName, "SearchApp") ||
+            Contains(processName, "TaskSwitcher");
     }
 
     private static bool Contains(string source, string value)

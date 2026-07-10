@@ -21,4 +21,28 @@ public sealed class DesktopScannerTests
         Assert.Contains(items, item => item.DisplayName == "folder" && item.Kind == "folder");
         Assert.True(File.Exists(Path.Combine(directory, "a.txt")));
     }
+
+    [Fact]
+    public async Task ScanAsync_ReturnsItemsAndChecksKnownPathsOffTheCallerFlow()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        var existing = Path.Combine(directory, "existing.txt");
+        File.WriteAllText(existing, "hello");
+        var missing = Path.Combine(directory, "missing.txt");
+        var scanner = new DesktopScanner([directory]);
+
+        try
+        {
+            var result = await scanner.ScanAsync([existing, missing]);
+
+            Assert.Contains(result.Items, item => item.Path == existing);
+            Assert.Contains(existing, result.ExistingKnownPaths);
+            Assert.DoesNotContain(missing, result.ExistingKnownPaths);
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
 }

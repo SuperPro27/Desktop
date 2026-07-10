@@ -1,4 +1,5 @@
 using DesktopBeautifier.Models;
+using System.Runtime.InteropServices;
 using Forms = System.Windows.Forms;
 
 namespace DesktopBeautifier.Services;
@@ -14,12 +15,16 @@ public sealed record MonitorWorkArea(
 {
     public double Right => X + Width;
     public double Bottom => Y + Height;
+    public double DipWidth => Width / Math.Max(DpiScale, 0.01);
+    public double DipHeight => Height / Math.Max(DpiScale, 0.01);
 }
 
 public sealed record DesktopLayout(
     string PrimaryMonitorId,
     IReadOnlyList<MonitorWorkArea> WorkAreas,
-    FenceBounds VirtualBounds)
+    FenceBounds VirtualBounds,
+    FenceBounds PhysicalVirtualBounds,
+    double RootDpiScale)
 {
     public MonitorWorkArea? FindWorkArea(string monitorId)
     {
@@ -35,7 +40,12 @@ public sealed record DesktopLayout(
     }
 }
 
-public sealed class MonitorLayoutService
+public interface IMonitorTopologyProvider
+{
+    DesktopLayout GetSnapshot();
+}
+
+public sealed class MonitorLayoutService : IMonitorTopologyProvider
 {
     private const double DefaultFenceX = 80;
     private const double DefaultFenceY = 80;
@@ -43,6 +53,11 @@ public sealed class MonitorLayoutService
     private const double DefaultFenceHeight = 240;
 
     public DesktopLayout GetCurrentLayout()
+    {
+        return GetSnapshot();
+    }
+
+    public DesktopLayout GetSnapshot()
     {
         return CreateLayout(Forms.Screen.AllScreens.Select((screen, index) =>
         {
@@ -57,7 +72,7 @@ public sealed class MonitorLayoutService
                 workArea.Top,
                 workArea.Width,
                 workArea.Height,
-                1);
+                GetDpiScale(screen));
         }));
     }
 
@@ -77,10 +92,18 @@ public sealed class MonitorLayoutService
         var right = areas.Max(area => area.Right);
         var bottom = areas.Max(area => area.Bottom);
 
+        var rootScale = Math.Max(primary.DpiScale, 0.01);
+        var physicalBounds = new FenceBounds(left, top, right - left, bottom - top);
         return new DesktopLayout(
             primary.MonitorId,
             areas,
-            new FenceBounds(left, top, right - left, bottom - top));
+            new FenceBounds(
+                left / rootScale,
+                top / rootScale,
+                (right - left) / rootScale,
+                (bottom - top) / rootScale),
+            physicalBounds,
+            rootScale);
     }
 
     public static MonitorWorkArea? FindWorkArea(string monitorId, DesktopLayout layout)
@@ -102,30 +125,22 @@ public sealed class MonitorLayoutService
             repaired.Y,
             repaired.Width,
             repaired.Height,
-            monitor.Width,
-            monitor.Height);
-        return new FenceBounds(
-            monitor.X - layout.VirtualBounds.X + clamped.X,
-            monitor.Y - layout.VirtualBounds.Y + clamped.Y,
-            clamped.Width,
-            clamped.Height);
+            monitor.DipWidth,
+            monitor.DipHeight);
+        return DesktopCoordinateMapper.MonitorLocalDipToCanvas(clamped, monitor, layout);
     }
 
     public static void SaveCanvasBounds(FenceConfig fence, FenceBounds canvasBounds, DesktopLayout layout)
     {
-        var absoluteBounds = new FenceBounds(
-            layout.VirtualBounds.X + canvasBounds.X,
-            layout.VirtualBounds.Y + canvasBounds.Y,
-            canvasBounds.Width,
-            canvasBounds.Height);
-        var monitor = SelectMonitorForBounds(absoluteBounds, layout);
+        var monitor = SelectMonitorForBounds(canvasBounds, layout);
+        var localBounds = DesktopCoordinateMapper.CanvasToMonitorLocalDip(canvasBounds, monitor, layout);
         var relativeBounds = FenceBoundary.Clamp(
-            absoluteBounds.X - monitor.X,
-            absoluteBounds.Y - monitor.Y,
-            absoluteBounds.Width,
-            absoluteBounds.Height,
-            monitor.Width,
-            monitor.Height);
+            localBounds.X,
+            localBounds.Y,
+            localBounds.Width,
+            localBounds.Height,
+            monitor.DipWidth,
+            monitor.DipHeight);
 
         fence.MonitorId = monitor.MonitorId;
         fence.X = relativeBounds.X;
@@ -155,7 +170,13 @@ public sealed class MonitorLayoutService
     private static MonitorWorkArea SelectMonitorForBounds(FenceBounds bounds, DesktopLayout layout)
     {
         var monitor = layout.WorkAreas
-            .Select(area => new { Area = area, Intersection = GetIntersectionArea(bounds, area) })
+            .Select(area => new
+            {
+                Area = area,
+                Intersection = GetIntersectionArea(
+                    bounds,
+                    DesktopCoordinateMapper.GetMonitorCanvasBounds(area, layout))
+            })
             .OrderByDescending(item => item.Intersection)
             .FirstOrDefault(item => item.Intersection > 0)
             ?.Area;
@@ -167,26 +188,29 @@ public sealed class MonitorLayoutService
         var centerX = bounds.X + bounds.Width / 2;
         var centerY = bounds.Y + bounds.Height / 2;
         return layout.WorkAreas.FirstOrDefault(area =>
-                centerX >= area.X &&
-                centerX <= area.Right &&
-                centerY >= area.Y &&
-                centerY <= area.Bottom) ??
+        {
+            var canvas = DesktopCoordinateMapper.GetMonitorCanvasBounds(area, layout);
+            return centerX >= canvas.X &&
+                centerX <= canvas.X + canvas.Width &&
+                centerY >= canvas.Y &&
+                centerY <= canvas.Y + canvas.Height;
+        }) ??
             layout.FindPrimaryWorkArea();
     }
 
-    private static double GetIntersectionArea(FenceBounds bounds, MonitorWorkArea area)
+    private static double GetIntersectionArea(FenceBounds bounds, FenceBounds area)
     {
         var left = Math.Max(bounds.X, area.X);
         var top = Math.Max(bounds.Y, area.Y);
-        var right = Math.Min(bounds.X + bounds.Width, area.Right);
-        var bottom = Math.Min(bounds.Y + bounds.Height, area.Bottom);
+        var right = Math.Min(bounds.X + bounds.Width, area.X + area.Width);
+        var bottom = Math.Min(bounds.Y + bounds.Height, area.Y + area.Height);
         return Math.Max(0, right - left) * Math.Max(0, bottom - top);
     }
 
     private static FenceBounds RepairFenceBounds(FenceConfig fence, MonitorWorkArea monitor)
     {
-        var widthFallback = Math.Min(DefaultFenceWidth, Math.Max(1, monitor.Width));
-        var heightFallback = Math.Min(DefaultFenceHeight, Math.Max(1, monitor.Height));
+        var widthFallback = Math.Min(DefaultFenceWidth, Math.Max(1, monitor.DipWidth));
+        var heightFallback = Math.Min(DefaultFenceHeight, Math.Max(1, monitor.DipHeight));
         var width = IsValidPositive(fence.Width) ? fence.Width : widthFallback;
         var height = IsValidPositive(fence.Height) ? fence.Height : heightFallback;
         var x = IsFinite(fence.X) ? fence.X : DefaultFenceX;
@@ -204,4 +228,39 @@ public sealed class MonitorLayoutService
     {
         return !double.IsNaN(value) && !double.IsInfinity(value);
     }
+
+    private static double GetDpiScale(Forms.Screen screen)
+    {
+        var point = new NativePoint(
+            screen.Bounds.Left + screen.Bounds.Width / 2,
+            screen.Bounds.Top + screen.Bounds.Height / 2);
+        var monitor = MonitorFromPoint(point, MonitorDefaultToNearest);
+        if (monitor != IntPtr.Zero && GetDpiForMonitor(monitor, 0, out var dpiX, out _) == 0 && dpiX > 0)
+        {
+            return dpiX / 96d;
+        }
+
+        return 1;
+    }
+
+    private const uint MonitorDefaultToNearest = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct NativePoint
+    {
+        public NativePoint(int x, int y)
+        {
+            X = x;
+            Y = y;
+        }
+
+        public int X { get; }
+        public int Y { get; }
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+
+    [DllImport("shcore.dll")]
+    private static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
 }

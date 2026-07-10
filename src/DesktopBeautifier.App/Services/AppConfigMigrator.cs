@@ -4,7 +4,7 @@ namespace DesktopBeautifier.Services;
 
 public static class AppConfigMigrator
 {
-    public const int CurrentVersion = 3;
+    public const int CurrentVersion = 4;
 
     public static bool Migrate(AppConfig config)
     {
@@ -33,6 +33,8 @@ public static class AppConfigMigrator
 
         if (config.Version < CurrentVersion)
         {
+            // 旧版本的显示器快照混用了物理像素与 WPF DIP，保留用户布局并重新探测快照。
+            config.MonitorLayout = new MonitorLayoutConfig();
             config.Version = CurrentVersion;
             changed = true;
         }

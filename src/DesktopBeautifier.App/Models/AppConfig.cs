@@ -2,7 +2,7 @@ namespace DesktopBeautifier.Models;
 
 public sealed class AppConfig
 {
-    public int Version { get; set; } = 3;
+    public int Version { get; set; } = 4;
     public ThemeConfig Theme { get; set; } = new();
     public MonitorLayoutConfig MonitorLayout { get; set; } = new();
     public SystemEffectsConfig SystemEffects { get; set; } = new();

@@ -12,12 +12,16 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     private readonly FenceConfig _config;
     private double _canvasX;
     private double _canvasY;
+    private double _width;
+    private double _height;
 
     public FenceViewModel(FenceConfig config)
     {
         _config = config;
         _canvasX = config.X;
         _canvasY = config.Y;
+        _width = config.Width;
+        _height = config.Height;
         NormalizeDisplayNames();
         Items = new ObservableCollection<FenceItemConfig>(_config.Items);
     }
@@ -85,22 +89,26 @@ public sealed class FenceViewModel : INotifyPropertyChanged
 
     public double Width
     {
-        get => _config.Width;
+        get => _width;
         set
         {
-            if (Math.Abs(_config.Width - value) < 0.1) return;
-            _config.Width = Math.Max(220, value);
+            var normalized = Math.Max(220, value);
+            if (Math.Abs(_width - normalized) < 0.1 && Math.Abs(_config.Width - normalized) < 0.1) return;
+            _width = normalized;
+            _config.Width = normalized;
             OnPropertyChanged();
         }
     }
 
     public double Height
     {
-        get => _config.Height;
+        get => _height;
         set
         {
-            if (Math.Abs(_config.Height - value) < 0.1) return;
-            _config.Height = Math.Max(120, value);
+            var normalized = Math.Max(120, value);
+            if (Math.Abs(_height - normalized) < 0.1 && Math.Abs(_config.Height - normalized) < 0.1) return;
+            _height = normalized;
+            _config.Height = normalized;
             OnPropertyChanged();
         }
     }
@@ -236,10 +244,26 @@ public sealed class FenceViewModel : INotifyPropertyChanged
 
     public void SetCanvasBounds(FenceBounds bounds)
     {
-        Width = bounds.Width;
-        Height = bounds.Height;
+        SetPreviewCanvasBounds(bounds);
+    }
+
+    public void SetPreviewCanvasBounds(FenceBounds bounds)
+    {
+        SetPreviewDimension(ref _width, Math.Max(220, bounds.Width), nameof(Width));
+        SetPreviewDimension(ref _height, Math.Max(120, bounds.Height), nameof(Height));
         CanvasX = bounds.X;
         CanvasY = bounds.Y;
+    }
+
+    private void SetPreviewDimension(ref double field, double value, string propertyName)
+    {
+        if (Math.Abs(field - value) < 0.1)
+        {
+            return;
+        }
+
+        field = value;
+        OnPropertyChanged(propertyName);
     }
 
     public void ToggleCollapsed()

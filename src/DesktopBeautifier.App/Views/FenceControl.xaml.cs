@@ -17,14 +17,16 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     private System.Windows.Point _itemDragStart;
     private FenceItemConfig? _dragItem;
     private bool _suppressNextClick;
-    private System.DateTime _lastResizeTrigger = System.DateTime.MinValue;
+    private FenceDragSession? _resizeSession;
+    private FenceViewModel? _resizeFence;
+    private MainWindow? _resizeWindow;
 
     public FenceControl()
     {
         InitializeComponent();
         AddHandler(
-            MouseRightButtonDownEvent,
-            new MouseButtonEventHandler(OnFenceMouseRightButtonDown),
+            PreviewMouseRightButtonUpEvent,
+            new MouseButtonEventHandler(OnFenceMouseRightButtonUp),
             handledEventsToo: true);
     }
 
@@ -38,41 +40,71 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         var start = e.GetPosition(window);
         var originalX = fence.CanvasX;
         var originalY = fence.CanvasY;
+        var session = new FenceDragSession(
+            new FenceBounds(originalX, originalY, fence.Width, fence.Height),
+            FenceSnapMode.Move);
         CaptureMouse();
 
         System.Windows.Input.MouseEventHandler? move = null;
         MouseButtonEventHandler? up = null;
-        System.DateTime lastTrigger = System.DateTime.MinValue;
-        move = (_, args) =>
+        System.Windows.Input.MouseEventHandler? lostCapture = null;
+        EventHandler? rendering = null;
+        var finished = false;
+
+        void Finish(bool commit)
         {
-            var now = System.DateTime.UtcNow;
-            if ((now - lastTrigger).TotalMilliseconds < 8.3)
+            if (finished)
             {
                 return;
             }
-            lastTrigger = now;
 
+            finished = true;
+            MouseMove -= move;
+            MouseLeftButtonUp -= up;
+            LostMouseCapture -= lostCapture;
+            CompositionTarget.Rendering -= rendering;
+            if (commit)
+            {
+                window.CommitFenceBounds(fence, session.Commit(), FenceSnapMode.Move, session.SnapState);
+            }
+            else
+            {
+                window.PreviewFenceBounds(fence, session.Cancel(), FenceSnapMode.Move);
+            }
+
+            fence.VisualState.IsSnapHighlighted = false;
+            window.ClearSnapGuides();
+        }
+
+        move = (_, args) =>
+        {
             var current = args.GetPosition(window);
-            window.SetFenceBounds(
-                fence,
+            session.Update(new FenceBounds(
                 originalX + current.X - start.X,
                 originalY + current.Y - start.Y,
                 fence.Width,
-                fence.Height);
+                fence.Height));
         };
 
         up = (_, _) =>
         {
-            MouseMove -= move;
-            MouseLeftButtonUp -= up;
+            Finish(commit: true);
             ReleaseMouseCapture();
-            fence.VisualState.IsSnapHighlighted = false;
-            window.ClearSnapGuides();
-            window.RequestSave();
+        };
+
+        lostCapture = (_, _) => Finish(commit: true);
+        rendering = (_, args) =>
+        {
+            if (args is RenderingEventArgs frame && session.TryTakeFrame(frame.RenderingTime, out var bounds))
+            {
+                window.PreviewFenceBounds(fence, bounds, FenceSnapMode.Move, session.SnapState);
+            }
         };
 
         MouseMove += move;
         MouseLeftButtonUp += up;
+        LostMouseCapture += lostCapture;
+        CompositionTarget.Rendering += rendering;
         e.Handled = true;
     }
 
@@ -85,7 +117,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         }
     }
 
-    private void OnFenceMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    private void OnFenceMouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         var isFenceItemSource = FindAncestor<FenceItemConfig>(e.OriginalSource as DependencyObject) is not null;
         FenceMenuTrace.Write($"FenceControl right-click received itemSource={isFenceItemSource} handled={e.Handled}");
@@ -285,7 +317,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         _dragItem = null;
     }
 
-    private void OnItemMouseRightButtonDown(object sender, MouseButtonEventArgs e)
+    private void OnItemMouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         if ((sender as FrameworkElement)?.DataContext is not FenceItemConfig item ||
             Window.GetWindow(this) is not MainWindow owner)
@@ -297,19 +329,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         SelectItem(item);
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        if (owner.TryShowNativeItemMenu(item.Path, screenPoint, out var action))
-        {
-            if (action == ShellContextMenuAction.Rename)
-            {
-                owner.RenameItem(item);
-            }
-
-            owner.ScheduleDesktopSync(item.Path);
-        }
-        else
-        {
-            ShowFallbackItemMenu(item, owner, screenPoint);
-        }
+        owner.ShowFastItemMenu(item, screenPoint);
     }
 
     private void OnFenceDragOver(object sender, System.Windows.DragEventArgs e)
@@ -395,43 +415,61 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         OnDrop(sender, e);
     }
 
-    private void OnResizeDragDelta(object sender, DragDeltaEventArgs e)
+    private void OnResizeDragStarted(object sender, DragStartedEventArgs e)
     {
-        var now = System.DateTime.UtcNow;
-        if ((now - _lastResizeTrigger).TotalMilliseconds < 8.3)
+        if (DataContext is not FenceViewModel fence || Window.GetWindow(this) is not MainWindow window)
         {
             return;
         }
-        _lastResizeTrigger = now;
 
-        if (DataContext is FenceViewModel fence)
+        _resizeFence = fence;
+        _resizeWindow = window;
+        _resizeSession = new FenceDragSession(
+            new FenceBounds(fence.CanvasX, fence.CanvasY, fence.Width, fence.Height),
+            FenceSnapMode.Resize);
+        CompositionTarget.Rendering += OnResizeRendering;
+    }
+
+    private void OnResizeDragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_resizeSession is { } session)
         {
-            var window = Window.GetWindow(this) as MainWindow;
-            if (window is not null)
+            var latest = session.LatestBounds;
+            session.Update(latest with
             {
-                window.SetFenceBounds(
-                    fence,
-                    fence.CanvasX,
-                    fence.CanvasY,
-                    fence.Width + e.HorizontalChange,
-                    fence.Height + e.VerticalChange,
-                    FenceSnapMode.Resize);
-            }
+                Width = latest.Width + e.HorizontalChange,
+                Height = latest.Height + e.VerticalChange
+            });
+        }
+    }
+
+    private void OnResizeRendering(object? sender, EventArgs e)
+    {
+        if (e is RenderingEventArgs frame &&
+            _resizeSession is { } session &&
+            _resizeFence is { } fence &&
+            _resizeWindow is { } window &&
+            session.TryTakeFrame(frame.RenderingTime, out var bounds))
+        {
+            window.PreviewFenceBounds(fence, bounds, FenceSnapMode.Resize, session.SnapState);
         }
     }
 
     private void OnResizeDragCompleted(object sender, DragCompletedEventArgs e)
     {
-        if (DataContext is FenceViewModel fence)
+        CompositionTarget.Rendering -= OnResizeRendering;
+        if (_resizeSession is { } session &&
+            _resizeFence is { } fence &&
+            _resizeWindow is { } window)
         {
+            window.CommitFenceBounds(fence, session.Commit(), FenceSnapMode.Resize, session.SnapState);
             fence.VisualState.IsSnapHighlighted = false;
+            window.ClearSnapGuides();
         }
 
-        if (Window.GetWindow(this) is MainWindow window)
-        {
-            window.ClearSnapGuides();
-            window.RequestSave();
-        }
+        _resizeSession = null;
+        _resizeFence = null;
+        _resizeWindow = null;
     }
 
     private void OnDeleteFenceClick(object sender, RoutedEventArgs e)
@@ -456,47 +494,6 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
         mainViewModel.RemoveFence(fence);
         window.RequestSave();
-    }
-
-    private void ShowFallbackItemMenu(FenceItemConfig item, MainWindow owner, System.Windows.Point screenPoint)
-    {
-        var menu = new ContextMenu();
-        var labels = ShellFallbackMenuLabels.Create();
-        menu.Items.Add(CreateMenuItem(labels[0], () => _launcher.Open(item.Path)));
-        menu.Items.Add(CreateMenuItem(labels[1], () => owner.RenameItem(item)));
-        menu.Items.Add(CreateMenuItem(labels[2], () => OpenContainingFolder(item.Path)));
-        menu.Items.Add(CreateMenuItem(labels[3], () => OpenProperties(item.Path)));
-        var position = owner.PointFromScreen(screenPoint);
-        var placement = owner.ClampPopupToCurrentMonitor(position, 190, 136);
-        menu.PlacementTarget = owner;
-        menu.Placement = PlacementMode.RelativePoint;
-        menu.HorizontalOffset = placement.X;
-        menu.VerticalOffset = placement.Y;
-        menu.IsOpen = true;
-    }
-
-    private static MenuItem CreateMenuItem(string header, Action action)
-    {
-        var item = new MenuItem { Header = header };
-        item.Click += (_, _) => action();
-        return item;
-    }
-
-    private static void OpenContainingFolder(string path)
-    {
-        Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"")
-        {
-            UseShellExecute = true
-        });
-    }
-
-    private static void OpenProperties(string path)
-    {
-        Process.Start(new ProcessStartInfo(path)
-        {
-            UseShellExecute = true,
-            Verb = "properties"
-        });
     }
 
     private void MoveFromSourceFenceIfNeeded(System.Windows.DragEventArgs e, FenceViewModel targetFence)

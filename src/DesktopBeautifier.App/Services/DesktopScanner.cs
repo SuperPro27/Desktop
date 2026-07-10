@@ -35,4 +35,24 @@ public sealed class DesktopScanner
             }
         }
     }
+
+    public Task<DesktopScanResult> ScanAsync(
+        IEnumerable<string>? knownPaths = null,
+        CancellationToken cancellationToken = default)
+    {
+        var paths = knownPaths?.Distinct(StringComparer.OrdinalIgnoreCase).ToArray() ?? [];
+        return Task.Run(() =>
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var items = Scan().ToList();
+            var existingPaths = paths
+                .Where(path => File.Exists(path) || Directory.Exists(path))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return new DesktopScanResult(items, existingPaths);
+        }, cancellationToken);
+    }
 }
+
+public sealed record DesktopScanResult(
+    IReadOnlyList<FenceItemConfig> Items,
+    IReadOnlySet<string> ExistingKnownPaths);
