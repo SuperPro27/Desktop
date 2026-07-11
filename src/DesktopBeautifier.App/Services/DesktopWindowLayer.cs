@@ -248,6 +248,13 @@ public sealed class DesktopWindowLayer
                 continue;
             }
 
+            if (!hasReachedDesktopLayer &&
+                candidate.IsVisible &&
+                IsDesktopClassName(candidate.ClassName))
+            {
+                return true;
+            }
+
             if (hasReachedDesktopLayer && IsApplicationZOrderCandidate(self, candidate))
             {
                 return true;

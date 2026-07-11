@@ -12,4 +12,12 @@ public sealed class DesktopWindowStatePolicyTests
         Assert.False(DesktopWindowStatePolicy.ShouldRestore(WindowState.Normal));
         Assert.False(DesktopWindowStatePolicy.ShouldRestore(WindowState.Maximized));
     }
+
+    [Fact]
+    public void GetShowDesktopRecoveryDelay_WaitsForShellDesktopTransition()
+    {
+        var delay = DesktopWindowStatePolicy.GetShowDesktopRecoveryDelay();
+
+        Assert.InRange(delay, TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(500));
+    }
 }

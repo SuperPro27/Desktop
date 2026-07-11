@@ -28,6 +28,7 @@ public partial class MainWindow : Window
     private readonly DesktopWindowLayer _desktopWindowLayer = new();
     private readonly MonitorLayoutService _monitorLayoutService = new();
     private readonly DispatcherTimer? _desktopLayerMaintenanceTimer;
+    private readonly DispatcherTimer _showDesktopRecoveryTimer;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
     private readonly ShellContextMenuWarmupService _shellContextMenuWarmup;
@@ -85,6 +86,12 @@ public partial class MainWindow : Window
             };
             _desktopLayerMaintenanceTimer.Tick += (_, _) => MaintainDesktopLayer();
         }
+
+        _showDesktopRecoveryTimer = new DispatcherTimer(DispatcherPriority.Send)
+        {
+            Interval = DesktopWindowStatePolicy.GetShowDesktopRecoveryDelay()
+        };
+        _showDesktopRecoveryTimer.Tick += OnShowDesktopRecoveryTimerTick;
 
         ApplyCurrentDesktopLayout();
 
@@ -729,6 +736,8 @@ public partial class MainWindow : Window
         StateChanged -= OnWindowStateChanged;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         _desktopLayerMaintenanceTimer?.Stop();
+        _showDesktopRecoveryTimer.Stop();
+        _showDesktopRecoveryTimer.Tick -= OnShowDesktopRecoveryTimerTick;
         _contextMenuMouseHook?.Dispose();
         _keyboardInteractionMouseHook?.Dispose();
         _keyboardHook?.Dispose();
@@ -910,6 +919,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        _showDesktopRecoveryTimer.Stop();
+        _showDesktopRecoveryTimer.Start();
+    }
+
+    private void OnShowDesktopRecoveryTimerTick(object? sender, EventArgs e)
+    {
+        _showDesktopRecoveryTimer.Stop();
         WindowState = WindowState.Normal;
         var bounds = ApplyCurrentDesktopLayout();
         if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))

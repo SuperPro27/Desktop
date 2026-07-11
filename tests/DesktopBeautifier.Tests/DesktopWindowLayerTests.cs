@@ -259,6 +259,32 @@ public sealed class DesktopWindowLayerTests
     }
 
     [Fact]
+    public void NeedsDesktopLayerZOrderRepair_ReturnsTrueWhenShellDesktopIsAboveDesktopLayer()
+    {
+        var self = new IntPtr(10);
+        var candidates = new[]
+        {
+            new DesktopZOrderCandidate(new IntPtr(3), "Progman", 103, true, 1600, 1000),
+            new DesktopZOrderCandidate(self, "HwndWrapper", Environment.ProcessId, true, 3200, 1000)
+        };
+
+        Assert.True(DesktopWindowLayer.NeedsDesktopLayerZOrderRepair(self, candidates));
+    }
+
+    [Fact]
+    public void NeedsDesktopLayerZOrderRepair_ReturnsFalseWhenDesktopLayerIsAboveShellDesktop()
+    {
+        var self = new IntPtr(10);
+        var candidates = new[]
+        {
+            new DesktopZOrderCandidate(self, "HwndWrapper", Environment.ProcessId, true, 3200, 1000),
+            new DesktopZOrderCandidate(new IntPtr(3), "WorkerW", 103, true, 1600, 1000)
+        };
+
+        Assert.False(DesktopWindowLayer.NeedsDesktopLayerZOrderRepair(self, candidates));
+    }
+
+    [Fact]
     public void NeedsDesktopLayerZOrderRepair_IgnoresSameProcessPopupBelowDesktopLayer()
     {
         var self = new IntPtr(10);
