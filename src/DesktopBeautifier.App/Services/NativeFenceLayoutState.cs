@@ -20,10 +20,20 @@ public sealed record NativeFenceMemberPlacement(
     int SlotRight,
     int SlotBottom);
 
+public sealed record NativeDesktopLoosePlacement(
+    string ShellIdentity,
+    int X,
+    int Y);
+
 public sealed record NativeFenceLayoutState(
     long Generation,
     IReadOnlyList<NativeFenceContentBounds> Fences,
-    IReadOnlyList<NativeFenceMemberPlacement> Members);
+    IReadOnlyList<NativeFenceMemberPlacement> Members,
+    IReadOnlyList<NativeDesktopLoosePlacement>? LooseItems = null)
+{
+    public IReadOnlyList<NativeDesktopLoosePlacement> EffectiveLooseItems => LooseItems ?? [];
+    public int PlacementCount => Members.Count + EffectiveLooseItems.Count;
+}
 
 public sealed record NativeFenceApplyResult(
     bool Succeeded,
@@ -41,7 +51,7 @@ public static class NativeFenceLayoutStateSerializer
 {
     public static IReadOnlyList<string> Serialize(NativeFenceLayoutState state)
     {
-        var lines = new List<string> { $"V\t2\t{state.Generation}" };
+        var lines = new List<string> { $"V\t3\t{state.Generation}" };
         lines.AddRange(state.Fences.Select(fence => string.Join('\t',
             "F",
             Encode(fence.FenceId),
@@ -50,7 +60,7 @@ public static class NativeFenceLayoutStateSerializer
             fence.Right,
             fence.Bottom)));
         lines.AddRange(state.Members.Select(member => string.Join('\t',
-            "I",
+            "M",
             Encode(member.ShellIdentity),
             Encode(member.FenceId),
             member.ManualOrder,
@@ -60,6 +70,11 @@ public static class NativeFenceLayoutStateSerializer
             member.SlotTop,
             member.SlotRight,
             member.SlotBottom)));
+        lines.AddRange(state.EffectiveLooseItems.Select(item => string.Join('\t',
+            "L",
+            Encode(item.ShellIdentity),
+            item.X,
+            item.Y)));
         return lines;
     }
 
@@ -74,7 +89,7 @@ public static class NativeFenceLayoutStateSerializer
             int.TryParse(parts[4], out var positioned))
         {
             return new NativeFenceApplyResult(
-                generation == state.Generation && requested == state.Members.Count && matched == requested && positioned == requested,
+                generation == state.Generation && requested == state.PlacementCount && matched == requested && positioned == requested,
                 generation,
                 requested,
                 matched,
@@ -82,7 +97,7 @@ public static class NativeFenceLayoutStateSerializer
                 matched == requested && positioned == requested ? null : "Explorer 未定位全部分区成员。");
         }
 
-        return NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, reply.Trim());
+        return NativeFenceApplyResult.Failure(state.Generation, state.PlacementCount, reply.Trim());
     }
 
     private static string Encode(string value) =>

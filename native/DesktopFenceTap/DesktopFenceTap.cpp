@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <fstream>
 #include <mutex>
 #include <sstream>
@@ -34,19 +35,43 @@ namespace
     struct MemberPlacement
     {
         std::wstring identity;
+        std::wstring fenceId;
+        int order = 0;
+        POINT position{};
+        RECT slot{};
+    };
+
+    struct ContentBounds
+    {
+        std::wstring fenceId;
+        RECT bounds{};
+    };
+
+    struct LoosePlacement
+    {
+        std::wstring identity;
         POINT position{};
     };
 
     struct LayoutState
     {
         long long generation = 0;
+        std::vector<ContentBounds> fences;
         std::vector<MemberPlacement> members;
+        std::vector<LoosePlacement> looseItems;
     };
+
+    size_t PlacementCount(const LayoutState& layout)
+    {
+        return layout.members.size() + layout.looseItems.size();
+    }
 
     LayoutState g_pendingLayout;
     LayoutState g_appliedLayout;
     std::wstring g_layoutReply = L"error";
     int g_layoutParseError = 0;
+    FOLDERFLAGS g_originalFolderFlags = static_cast<FOLDERFLAGS>(0);
+    bool g_haveOriginalFolderFlags = false;
 
     std::wstring Normalize(std::wstring value)
     {
@@ -132,22 +157,88 @@ namespace
             }
             if (fields.size() >= 3 && fields[0] == L"V")
             {
-                if (fields[1] != L"2") { g_layoutParseError = 3; return false; }
+                if (fields[1] != L"3") { g_layoutParseError = 3; return false; }
                 parsed.generation = _wtoi64(fields[2].c_str());
             }
-            else if (fields.size() >= 10 && fields[0] == L"I")
+            else if (fields.size() >= 6 && fields[0] == L"F")
+            {
+                ContentBounds fence;
+                if (!DecodeBase64(fields[1], fence.fenceId)) { g_layoutParseError = 4; return false; }
+                fence.bounds.left = _wtoi(fields[2].c_str());
+                fence.bounds.top = _wtoi(fields[3].c_str());
+                fence.bounds.right = _wtoi(fields[4].c_str());
+                fence.bounds.bottom = _wtoi(fields[5].c_str());
+                if (fence.fenceId.empty() || fence.bounds.right <= fence.bounds.left ||
+                    fence.bounds.bottom <= fence.bounds.top) { g_layoutParseError = 5; return false; }
+                parsed.fences.push_back(std::move(fence));
+            }
+            else if (fields.size() >= 10 && fields[0] == L"M")
             {
                 MemberPlacement member;
-                if (!DecodeBase64(fields[1], member.identity)) { g_layoutParseError = 4; return false; }
+                if (!DecodeBase64(fields[1], member.identity) ||
+                    !DecodeBase64(fields[2], member.fenceId)) { g_layoutParseError = 6; return false; }
                 member.identity = Normalize(std::move(member.identity));
+                member.order = _wtoi(fields[3].c_str());
                 member.position.x = _wtoi(fields[4].c_str());
                 member.position.y = _wtoi(fields[5].c_str());
-                if (member.identity.empty()) { g_layoutParseError = 5; return false; }
+                member.slot.left = _wtoi(fields[6].c_str());
+                member.slot.top = _wtoi(fields[7].c_str());
+                member.slot.right = _wtoi(fields[8].c_str());
+                member.slot.bottom = _wtoi(fields[9].c_str());
+                if (member.identity.empty() || member.fenceId.empty() ||
+                    member.slot.right <= member.slot.left || member.slot.bottom <= member.slot.top)
+                {
+                    g_layoutParseError = 7;
+                    return false;
+                }
                 parsed.members.push_back(std::move(member));
             }
+            else if (fields.size() >= 4 && fields[0] == L"L")
+            {
+                LoosePlacement item;
+                if (!DecodeBase64(fields[1], item.identity)) { g_layoutParseError = 8; return false; }
+                item.identity = Normalize(std::move(item.identity));
+                item.position.x = _wtoi(fields[2].c_str());
+                item.position.y = _wtoi(fields[3].c_str());
+                if (item.identity.empty()) { g_layoutParseError = 9; return false; }
+                parsed.looseItems.push_back(std::move(item));
+            }
         }
-        if (parsed.generation <= 0) { g_layoutParseError = 6; return false; }
+        if (parsed.generation <= 0) { g_layoutParseError = 10; return false; }
         state = std::move(parsed);
+        return true;
+    }
+
+    bool ValidateLayoutState(const LayoutState& layout)
+    {
+        if (PlacementCount(layout) == 0) return true;
+        if (!g_listView || (!layout.members.empty() && layout.fences.empty())) return false;
+        POINT viewOrigin{};
+        if (!ClientToScreen(g_listView, &viewOrigin)) return false;
+
+        std::unordered_set<std::wstring> identities;
+
+        for (const auto& member : layout.members)
+        {
+            if (!identities.insert(member.identity).second) return false;
+            auto fence = std::find_if(layout.fences.begin(), layout.fences.end(),
+                [&member](const ContentBounds& candidate)
+                {
+                    return candidate.fenceId == member.fenceId;
+                });
+            if (fence == layout.fences.end() ||
+                member.slot.left < fence->bounds.left || member.slot.top < fence->bounds.top ||
+                member.slot.right > fence->bounds.right || member.slot.bottom > fence->bounds.bottom ||
+                viewOrigin.x + member.position.x != member.slot.left ||
+                viewOrigin.y + member.position.y != member.slot.top)
+            {
+                return false;
+            }
+        }
+        for (const auto& item : layout.looseItems)
+        {
+            if (!identities.insert(item.identity).second) return false;
+        }
         return true;
     }
 
@@ -338,7 +429,12 @@ namespace
             return false;
         }
 
-        if (layout.members.empty())
+        if (!ValidateLayoutState(layout))
+        {
+            return false;
+        }
+
+        if (PlacementCount(layout) == 0)
         {
             g_appliedLayout = layout;
             return true;
@@ -356,53 +452,104 @@ namespace
             return false;
         }
 
-        std::vector<PCUITEMID_CHILD> pidls;
-        std::vector<POINT> points;
-        for (const auto& member : layout.members)
+        std::unordered_map<std::wstring, PITEMID_CHILD> desktopItems;
+        int count = 0;
+        if (SUCCEEDED(view->ItemCount(SVGIO_ALLVIEW, &count)))
         {
-            int count = 0;
-            if (FAILED(view->ItemCount(SVGIO_ALLVIEW, &count))) continue;
             for (int index = 0; index < count; ++index)
             {
                 PITEMID_CHILD pidl = nullptr;
                 if (FAILED(view->Item(index, &pidl)) || !pidl) continue;
                 std::wstring identity;
-                if (TryGetIdentityForPidl(folder, pidl, identity) && identity == member.identity)
+                if (TryGetIdentityForPidl(folder, pidl, identity) && !identity.empty())
                 {
-                    ++matched;
-                    pidls.push_back(pidl);
-                    points.push_back(member.position);
-                    break;
+                    auto [_, inserted] = desktopItems.emplace(std::move(identity), pidl);
+                    if (inserted) continue;
                 }
                 CoTaskMemFree(pidl);
             }
         }
 
-        bool succeeded = matched == static_cast<int>(layout.members.size());
+        std::vector<PCUITEMID_CHILD> pidls;
+        std::vector<POINT> points;
+        std::vector<PCUITEMID_CHILD> changedPidls;
+        std::vector<POINT> changedPoints;
+        auto appendPlacement = [&](const std::wstring& identity, POINT position)
+        {
+            auto item = desktopItems.find(identity);
+            if (item == desktopItems.end()) return;
+            ++matched;
+            pidls.push_back(item->second);
+            points.push_back(position);
+            POINT actual{};
+            if (FAILED(view->GetItemPosition(item->second, &actual)) ||
+                std::abs(actual.x - position.x) > 1 ||
+                std::abs(actual.y - position.y) > 1)
+            {
+                changedPidls.push_back(item->second);
+                changedPoints.push_back(position);
+            }
+        };
+        for (const auto& member : layout.members)
+        {
+            appendPlacement(member.identity, member.position);
+        }
+        for (const auto& item : layout.looseItems)
+        {
+            appendPlacement(item.identity, item.position);
+        }
+
+        bool succeeded = matched == static_cast<int>(PlacementCount(layout));
         if (succeeded)
         {
             IFolderView2* view2 = nullptr;
             if (SUCCEEDED(view->QueryInterface(IID_PPV_ARGS(&view2))) && view2)
             {
+                if (!g_haveOriginalFolderFlags)
+                {
+                    DWORD currentFlags = 0;
+                    if (SUCCEEDED(view2->GetCurrentFolderFlags(&currentFlags)))
+                    {
+                        g_originalFolderFlags = static_cast<FOLDERFLAGS>(currentFlags);
+                        g_haveOriginalFolderFlags = true;
+                    }
+                }
                 view2->SetCurrentFolderFlags(
                     static_cast<FOLDERFLAGS>(FWF_AUTOARRANGE | FWF_SNAPTOGRID),
                     static_cast<FOLDERFLAGS>(0));
                 view2->Release();
             }
             g_applyingState = true;
-            const HRESULT result = view->SelectAndPositionItems(
-                static_cast<UINT>(pidls.size()),
-                pidls.data(),
-                points.data(),
-                SVSI_POSITIONITEM);
+            if (g_listView && !changedPidls.empty()) SendMessageW(g_listView, WM_SETREDRAW, FALSE, 0);
+            const HRESULT result = changedPidls.empty()
+                ? S_OK
+                : view->SelectAndPositionItems(
+                    static_cast<UINT>(changedPidls.size()),
+                    changedPidls.data(),
+                    changedPoints.data(),
+                    SVSI_POSITIONITEM);
+            if (g_listView && !changedPidls.empty()) SendMessageW(g_listView, WM_SETREDRAW, TRUE, 0);
             g_applyingState = false;
             succeeded = SUCCEEDED(result);
-            positioned = succeeded ? matched : 0;
+            if (succeeded)
+            {
+                for (size_t index = 0; index < pidls.size(); ++index)
+                {
+                    POINT actual{};
+                    if (SUCCEEDED(view->GetItemPosition(pidls[index], &actual)) &&
+                        std::abs(actual.x - points[index].x) <= 1 &&
+                        std::abs(actual.y - points[index].y) <= 1)
+                    {
+                        ++positioned;
+                    }
+                }
+                succeeded = positioned == matched;
+            }
         }
 
-        for (auto pidl : pidls)
+        for (const auto& [_, pidl] : desktopItems)
         {
-            CoTaskMemFree(const_cast<PITEMID_CHILD>(pidl));
+            CoTaskMemFree(pidl);
         }
         folder->Release();
         view->Release();
@@ -421,6 +568,39 @@ namespace
             }
         }
         return succeeded;
+    }
+
+    void RestoreNativeLayoutState()
+    {
+        FOLDERFLAGS originalFlags{};
+        bool restoreFlags = false;
+        {
+            std::scoped_lock lock(g_stateMutex);
+            g_pendingLayout = {};
+            g_appliedLayout = {};
+            restoreFlags = g_haveOriginalFolderFlags;
+            originalFlags = g_originalFolderFlags;
+            g_haveOriginalFolderFlags = false;
+        }
+
+        if (!restoreFlags)
+        {
+            return;
+        }
+
+        IFolderView* view = nullptr;
+        if (FAILED(GetDesktopFolderView(&view)) || !view)
+        {
+            return;
+        }
+        IFolderView2* view2 = nullptr;
+        if (SUCCEEDED(view->QueryInterface(IID_PPV_ARGS(&view2))) && view2)
+        {
+            const auto mask = static_cast<FOLDERFLAGS>(FWF_AUTOARRANGE | FWF_SNAPTOGRID);
+            view2->SetCurrentFolderFlags(mask, static_cast<FOLDERFLAGS>(originalFlags & mask));
+            view2->Release();
+        }
+        view->Release();
     }
 
     bool TryGetMemberPosition(const std::wstring& requestedIdentity, POINT& position)
@@ -595,10 +775,24 @@ namespace
         UINT_PTR,
         DWORD_PTR)
     {
+        if (!g_applyingState && message == LVM_ARRANGE)
+        {
+            LayoutState layout;
+            {
+                std::scoped_lock lock(g_stateMutex);
+                layout = g_appliedLayout;
+            }
+            if (PlacementCount(layout) > 0)
+            {
+                KillTimer(g_defView, kReapplyTimer);
+                SetTimer(g_defView, kReapplyTimer, 1, nullptr);
+                return TRUE;
+            }
+        }
+
         const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
         if (!g_applyingState &&
-            (message == LVM_ARRANGE || message == LVM_SETITEMPOSITION32 ||
-             message == WM_SIZE || message == WM_DISPLAYCHANGE))
+            (message == WM_SIZE || message == WM_DISPLAYCHANGE))
         {
             KillTimer(g_defView, kReapplyTimer);
             SetTimer(g_defView, kReapplyTimer, 180, nullptr);
@@ -648,10 +842,10 @@ namespace
                 const bool succeeded = ApplyMemberLayout(layout, matched, positioned);
                 g_layoutReply = succeeded
                     ? L"ok " + std::to_wstring(layout.generation) + L" " +
-                        std::to_wstring(layout.members.size()) + L" " +
+                        std::to_wstring(PlacementCount(layout)) + L" " +
                         std::to_wstring(matched) + L" " + std::to_wstring(positioned)
                     : L"error layout " + std::to_wstring(layout.generation) + L" " +
-                        std::to_wstring(layout.members.size()) + L" " + std::to_wstring(matched) +
+                        std::to_wstring(PlacementCount(layout)) + L" " + std::to_wstring(matched) +
                         (layout.members.empty() ? L"" : L" " + layout.members.front().identity);
                 return succeeded ? 1 : 0;
             }
@@ -735,6 +929,10 @@ namespace
             g_hiddenIdentities.clear();
         }
 
+        const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+        RestoreNativeLayoutState();
+        if (SUCCEEDED(comResult)) CoUninitialize();
+
         if (g_defView)
         {
             PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 2, 0);
@@ -800,10 +998,10 @@ namespace
                             const bool succeeded = ApplyMemberLayout(layout, matched, positioned);
                             reply = succeeded
                                 ? L"ok " + std::to_wstring(layout.generation) + L" " +
-                                    std::to_wstring(layout.members.size()) + L" " +
+                                    std::to_wstring(PlacementCount(layout)) + L" " +
                                     std::to_wstring(matched) + L" " + std::to_wstring(positioned)
                                 : L"error layout " + std::to_wstring(layout.generation) + L" " +
-                                    std::to_wstring(layout.members.size()) + L" " + std::to_wstring(matched) +
+                                    std::to_wstring(PlacementCount(layout)) + L" " + std::to_wstring(matched) +
                                     (layout.members.empty() ? L"" : L" " + layout.members.front().identity);
                         }
                         else
@@ -831,12 +1029,21 @@ namespace
                             reply = L"ok " + EncodeHexUtf8(identity);
                         }
                     }
+                    else if (command == L"origin")
+                    {
+                        POINT origin{};
+                        if (g_listView && ClientToScreen(g_listView, &origin))
+                        {
+                            reply = L"ok " + std::to_wstring(origin.x) + L" " + std::to_wstring(origin.y);
+                        }
+                    }
                     else if (command == L"restore")
                     {
                         {
                             std::scoped_lock lock(g_stateMutex);
                             g_hiddenIdentities.clear();
                         }
+                        RestoreNativeLayoutState();
                         SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 2, 0);
                         reply = L"ok";
                     }
@@ -846,6 +1053,7 @@ namespace
                     }
                     else if (command == L"stop")
                     {
+                        RestoreNativeLayoutState();
                         ResetEvent(g_unsubscribedEvent);
                         SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
                         reply = WaitForSingleObject(g_unsubscribedEvent, 3000) == WAIT_OBJECT_0

@@ -42,5 +42,21 @@ public sealed class DesktopWindowBoundsTests
         Assert.Equal(0, bounds.Top);
         Assert.Equal(3200, bounds.Width);
         Assert.Equal(1032, bounds.Height);
+        Assert.Equal(1, bounds.DeviceScale);
+    }
+
+    [Fact]
+    public void FromLayout_CarriesPrimaryDpiScaleForNativeWindowPlacement()
+    {
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 3840, 2088, 1.5)
+        ]);
+
+        var bounds = DesktopWindowBounds.FromLayout(layout);
+
+        Assert.Equal(2560, bounds.Width);
+        Assert.Equal(1392, bounds.Height);
+        Assert.Equal(1.5, bounds.DeviceScale);
     }
 }

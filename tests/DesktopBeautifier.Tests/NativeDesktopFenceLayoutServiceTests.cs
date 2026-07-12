@@ -106,6 +106,22 @@ public sealed class NativeDesktopFenceLayoutServiceTests
         Assert.Equal(@"C:\Covers\game.png", item.CoverImagePath);
     }
 
+    [Fact]
+    public void MigrateShellIdentities_DuplicateExplorerItemsDoNotCrashMigration()
+    {
+        var config = AppConfig.CreateDefault();
+        var item = new FenceItemConfig { Path = @"C:\Desktop\Game.lnk" };
+        config.Fences[0].Items.Add(item);
+        var snapshot = Snapshot(
+            new NativeDesktopItem(@"C:\Desktop\Game.lnk", "Game", new NativeDesktopPoint(0, 0)),
+            new NativeDesktopItem(@"C:\Desktop\Game.lnk", "Game duplicate", new NativeDesktopPoint(80, 0)));
+
+        var changed = NativeDesktopFenceLayoutService.MigrateShellIdentities(config, snapshot);
+
+        Assert.True(changed);
+        Assert.Equal(@"C:\Desktop\Game.lnk", item.ShellIdentity);
+    }
+
     private static FenceItemConfig Item(string identity, int order) => new()
     {
         ShellIdentity = identity,

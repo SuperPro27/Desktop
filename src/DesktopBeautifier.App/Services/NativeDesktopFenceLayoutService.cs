@@ -4,7 +4,12 @@ namespace DesktopBeautifier.Services;
 
 public sealed record NativeDesktopFenceLayoutResult(
     IReadOnlyDictionary<string, NativeDesktopPoint> Positions,
-    IReadOnlyDictionary<string, int> OverflowByFence);
+    IReadOnlyDictionary<string, int> OverflowByFence,
+    IReadOnlyDictionary<string, NativeDesktopPoint>? LoosePositions = null)
+{
+    public IReadOnlyDictionary<string, NativeDesktopPoint> EffectiveLoosePositions =>
+        LoosePositions ?? new Dictionary<string, NativeDesktopPoint>(StringComparer.OrdinalIgnoreCase);
+}
 
 public static class NativeDesktopFenceLayoutService
 {
@@ -13,10 +18,15 @@ public static class NativeDesktopFenceLayoutService
 
     public static bool MigrateShellIdentities(AppConfig config, NativeDesktopSnapshot snapshot)
     {
-        var identities = snapshot.Items.ToDictionary(
-            item => NativeDesktopIdentity.Normalize(item.ShellIdentity),
-            item => item.ShellIdentity,
-            StringComparer.OrdinalIgnoreCase);
+        var identities = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var desktopItem in snapshot.Items)
+        {
+            var normalizedIdentity = NativeDesktopIdentity.Normalize(desktopItem.ShellIdentity);
+            if (!string.IsNullOrWhiteSpace(normalizedIdentity))
+            {
+                identities.TryAdd(normalizedIdentity, desktopItem.ShellIdentity);
+            }
+        }
         var changed = false;
         foreach (var item in config.Fences.SelectMany(fence => fence.Items))
         {

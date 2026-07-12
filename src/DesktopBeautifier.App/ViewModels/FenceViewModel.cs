@@ -15,6 +15,7 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     private double _width;
     private double _height;
     private bool _useNativeMembers;
+    private IReadOnlyList<FenceBounds> _nativeMemberHoles = [];
 
     public FenceViewModel(FenceConfig config)
     {
@@ -248,6 +249,16 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         {
             if (_useNativeMembers == value) return;
             _useNativeMembers = value;
+            OnPropertyChanged();
+        }
+    }
+
+    public IReadOnlyList<FenceBounds> NativeMemberHoles
+    {
+        get => _nativeMemberHoles;
+        set
+        {
+            _nativeMemberHoles = value;
             OnPropertyChanged();
         }
     }

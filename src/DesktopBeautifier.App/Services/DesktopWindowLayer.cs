@@ -98,9 +98,6 @@ public sealed class DesktopWindowLayer
 
         _inputTransparent = transparent;
         _interactiveHitTest = interactiveHitTest;
-        var bounds = new DesktopWindowBounds(window.Left, window.Top, window.Width, window.Height);
-        _ = AttachToDesktop(window, bounds);
-
         EnableWindow(hwnd, ShouldEnableNativeWindow(transparent));
         var updated = SetTransparentInputStyle(
             GetWindowLongPtr(hwnd, GwlExStyle),
@@ -194,15 +191,13 @@ public sealed class DesktopWindowLayer
         var style = GetWindowLongPtr(hwnd, GwlStyle);
         var extendedStyle = GetWindowLongPtr(hwnd, GwlExStyle);
 
-        var source = PresentationSource.FromVisual(window);
-        var transform = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
         var desiredPlacement = GetTopLevelWindowPlacement(
             bounds.Left,
             bounds.Top,
             bounds.Width,
             bounds.Height,
-            transform.M11,
-            transform.M22);
+            bounds.DeviceScale,
+            bounds.DeviceScale);
 
         var hasCorrectPosition = false;
         if (GetWindowRect(hwnd, out var actualRect))
@@ -415,15 +410,13 @@ public sealed class DesktopWindowLayer
             return false;
         }
 
-        var source = PresentationSource.FromVisual(window);
-        var transform = source?.CompositionTarget?.TransformToDevice ?? Matrix.Identity;
         var topLevelPlacement = GetTopLevelWindowPlacement(
             bounds.Left,
             bounds.Top,
             bounds.Width,
             bounds.Height,
-            transform.M11,
-            transform.M22);
+            bounds.DeviceScale,
+            bounds.DeviceScale);
         var placement = parent != IntPtr.Zero && GetWindowRect(parent, out var parentRect)
             ? GetChildWindowPlacement(
                 topLevelPlacement.X,

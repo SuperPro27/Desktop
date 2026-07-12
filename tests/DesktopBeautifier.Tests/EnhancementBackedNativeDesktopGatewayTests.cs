@@ -50,7 +50,7 @@ public sealed class EnhancementBackedNativeDesktopGatewayTests
             return true;
         }
         public NativeFenceApplyResult ApplyMemberLayout(NativeFenceLayoutState state) =>
-            new(true, state.Generation, state.Members.Count, state.Members.Count, state.Members.Count);
+            new(true, state.Generation, state.PlacementCount, state.PlacementCount, state.PlacementCount);
         public void RestoreAllIcons() => IsActive = false;
         public void Stop() => RestoreAllIcons();
         public void Dispose() => Stop();

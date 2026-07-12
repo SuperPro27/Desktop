@@ -58,4 +58,29 @@ public sealed class DesktopFenceEnhancementHostTests
             File.Delete(statePath + ".tmp");
         }
     }
+
+    [Fact]
+    public void NativeLayout_RejectsDuplicateAndOlderGeneration()
+    {
+        var statePath = Path.Combine(Path.GetTempPath(), $"fence-layout-{Guid.NewGuid():N}.txt");
+        try
+        {
+            using var host = new DesktopFenceEnhancementHost(
+                "fake-host.exe",
+                statePath,
+                _ => true);
+            Assert.True(host.Start("native-layout"));
+
+            var current = new NativeFenceLayoutState(8, [], []);
+            Assert.True(host.ApplyMemberLayout(current).Succeeded);
+            Assert.False(host.ApplyMemberLayout(current).Succeeded);
+            Assert.False(host.ApplyMemberLayout(new NativeFenceLayoutState(7, [], [])).Succeeded);
+            Assert.Contains("generation", host.LastError, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            File.Delete(statePath + ".layout");
+            File.Delete(statePath + ".layout.tmp");
+        }
+    }
 }

@@ -69,7 +69,11 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             }
             else
             {
-                window.PreviewFenceBounds(fence, session.Cancel(), FenceSnapMode.Move);
+                window.PreviewFenceBounds(
+                    fence,
+                    session.Cancel(),
+                    FenceSnapMode.Move,
+                    forceNative: true);
             }
 
             fence.VisualState.IsSnapHighlighted = false;

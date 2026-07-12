@@ -2,7 +2,12 @@ using System.Windows;
 
 namespace DesktopBeautifier.Services;
 
-public readonly record struct DesktopWindowBounds(double Left, double Top, double Width, double Height)
+public readonly record struct DesktopWindowBounds(
+    double Left,
+    double Top,
+    double Width,
+    double Height,
+    double DeviceScale = 1)
 {
     public static DesktopWindowBounds FromWorkArea(Rect workArea)
     {
@@ -15,6 +20,7 @@ public readonly record struct DesktopWindowBounds(double Left, double Top, doubl
             layout.VirtualBounds.X,
             layout.VirtualBounds.Y,
             layout.VirtualBounds.Width,
-            layout.VirtualBounds.Height);
+            layout.VirtualBounds.Height,
+            layout.RootDpiScale);
     }
 }

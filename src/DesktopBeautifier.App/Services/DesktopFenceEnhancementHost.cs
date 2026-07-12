@@ -23,6 +23,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
     private readonly string _statePath;
     private readonly Func<IReadOnlyList<string>, bool> _run;
     private readonly Func<string, string?> _send;
+    private long _lastAppliedGeneration;
 
     public DesktopFenceEnhancementHost()
         : this(
@@ -69,6 +70,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
         }
 
         IsActive = true;
+        _lastAppliedGeneration = 0;
         LastError = null;
         return true;
     }
@@ -132,7 +134,13 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
     {
         if (!IsActive)
         {
-            return NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, "DesktopFenceTap 尚未启动。");
+            return NativeFenceApplyResult.Failure(state.Generation, state.PlacementCount, "DesktopFenceTap 尚未启动。");
+        }
+
+        if (state.Generation <= _lastAppliedGeneration)
+        {
+            LastError = $"DesktopFenceTap 拒绝过期布局 generation={state.Generation}。";
+            return NativeFenceApplyResult.Failure(state.Generation, state.PlacementCount, LastError);
         }
 
         try
@@ -151,21 +159,25 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
             if (reply is null)
             {
                 LastError = "DesktopFenceTap 未返回成员布局结果。";
-                return NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, LastError);
+                return NativeFenceApplyResult.Failure(state.Generation, state.PlacementCount, LastError);
             }
 
             if (reply == "ok")
             {
-                reply = $"ok {state.Generation} {state.Members.Count} {state.Members.Count} {state.Members.Count}";
+                reply = $"ok {state.Generation} {state.PlacementCount} {state.PlacementCount} {state.PlacementCount}";
             }
             var result = NativeFenceLayoutStateSerializer.ParseReply(reply, state);
+            if (result.Succeeded)
+            {
+                _lastAppliedGeneration = state.Generation;
+            }
             LastError = result.Succeeded ? null : result.Error;
             return result;
         }
         catch (Exception ex)
         {
             LastError = $"无法应用 DesktopFenceTap 成员布局：{ex.Message}";
-            return NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, LastError);
+            return NativeFenceApplyResult.Failure(state.Generation, state.PlacementCount, LastError);
         }
     }
 
@@ -185,6 +197,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
             _ = _run(["stop"]);
         }
         IsActive = false;
+        _lastAppliedGeneration = 0;
     }
 
     public void Dispose()
@@ -293,7 +306,7 @@ public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhanceme
     }
 
     public NativeFenceApplyResult ApplyMemberLayout(NativeFenceLayoutState state) =>
-        NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, "DesktopFenceTap 不可用。");
+        NativeFenceApplyResult.Failure(state.Generation, state.PlacementCount, "DesktopFenceTap 不可用。");
 
     public void RestoreAllIcons()
     {

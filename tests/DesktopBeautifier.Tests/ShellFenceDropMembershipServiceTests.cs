@@ -126,6 +126,90 @@ public sealed class ShellFenceDropMembershipServiceTests
         Assert.Equal(0, gateway.PositionCallCount);
     }
 
+    [Fact]
+    public void PendingCommit_CanRollbackWhenExplorerRejectsLayout()
+    {
+        var config = CreateConfig();
+        config.Fences.Add(new FenceConfig
+        {
+            Id = "second",
+            X = 500,
+            Y = 100,
+            Width = 320,
+            Height = 180
+        });
+        var original = new FenceItemConfig
+        {
+            ShellIdentity = @"C:\Desktop\one.txt",
+            ManualOrder = 0
+        };
+        config.Fences[0].Items.Add(original);
+        var originalHeight = config.Fences[1].Height;
+
+        var committed = new ShellFenceDropMembershipService().TryCommit(
+            config,
+            new ShellFenceDropResult("second", [@"C:\Desktop\one.txt"], 600, 200),
+            Snapshot(new NativeDesktopItem(
+                @"C:\Desktop\one.txt",
+                "one.txt",
+                new NativeDesktopPoint(120, 120))),
+            Layout(),
+            new FakeGateway(),
+            new FenceMemberLayoutEngine(),
+            out var transaction,
+            out var error);
+
+        Assert.True(committed, error);
+        Assert.NotNull(transaction);
+        Assert.Empty(config.Fences[0].Items);
+        Assert.Single(config.Fences[1].Items);
+
+        transaction.Revert();
+
+        Assert.Same(original, Assert.Single(config.Fences[0].Items));
+        Assert.Empty(config.Fences[1].Items);
+        Assert.Equal(originalHeight, config.Fences[1].Height);
+        Assert.Equal(0, original.ManualOrder);
+    }
+
+    [Fact]
+    public void SameFenceDrop_UpdatesManualOrderFromDropSlot()
+    {
+        var config = CreateConfig();
+        foreach (var (identity, order) in new[]
+                 {
+                     (@"C:\Desktop\one.txt", 0),
+                     (@"C:\Desktop\two.txt", 1),
+                     (@"C:\Desktop\three.txt", 2)
+                 })
+        {
+            config.Fences[0].Items.Add(new FenceItemConfig
+            {
+                ShellIdentity = identity,
+                DisplayName = Path.GetFileName(identity),
+                ManualOrder = order
+            });
+        }
+        var snapshot = Snapshot(
+            new NativeDesktopItem(@"C:\Desktop\one.txt", "one.txt", new NativeDesktopPoint(100, 100)),
+            new NativeDesktopItem(@"C:\Desktop\two.txt", "two.txt", new NativeDesktopPoint(180, 100)),
+            new NativeDesktopItem(@"C:\Desktop\three.txt", "three.txt", new NativeDesktopPoint(260, 100)));
+
+        var committed = new ShellFenceDropMembershipService().TryCommit(
+            config,
+            new ShellFenceDropResult(config.Fences[0].Id, [@"C:\Desktop\three.txt"], 112, 150),
+            snapshot,
+            Layout(),
+            new FakeGateway(),
+            new FenceMemberLayoutEngine(),
+            out var error);
+
+        Assert.True(committed, error);
+        Assert.Equal(
+            [@"C:\Desktop\three.txt", @"C:\Desktop\one.txt", @"C:\Desktop\two.txt"],
+            config.Fences[0].Items.OrderBy(item => item.ManualOrder).Select(item => item.ShellIdentity));
+    }
+
     private static AppConfig CreateConfig()
     {
         var config = AppConfig.CreateDefault();

@@ -55,6 +55,7 @@ public partial class MainWindow : Window
     private GlobalKeyboardHook? _keyboardHook;
     private GlobalMouseUpHook? _nativeDesktopMouseUpHook;
     private readonly DispatcherTimer _nativeDesktopSyncTimer;
+    private readonly DispatcherTimer _nativeDesktopObservationTimer;
     private ContextMenu? _fastItemMenu;
     private bool _suppressVirtualClick;
     private bool _isDesktopDragSurfaceActive;
@@ -75,7 +76,7 @@ public partial class MainWindow : Window
     private volatile bool _isDesktopMenuVisible;
     private IReadOnlyList<NativeFenceMemberPlacement> _nativeMemberPlacements = [];
     private long _nativeFenceLayoutGeneration;
-    private int _nativeFenceApplyFailureCount;
+    private readonly NativeFenceCircuitBreaker _nativeFenceCircuitBreaker = new();
     private bool _useNativeFenceMembers;
     private const double FenceMenuWidth = 180;
     private const double FenceMenuHeight = 180;
@@ -94,6 +95,7 @@ public partial class MainWindow : Window
             _desktopFenceEnhancementHost);
         _shellContextMenuWarmup = new ShellContextMenuWarmupService(_shellContextMenu);
         InitializeComponent();
+        ContentRendered += OnMainContentRendered;
         DataContext = viewModel;
         _store = store;
         _config = config;
@@ -121,6 +123,11 @@ public partial class MainWindow : Window
             Interval = TimeSpan.FromMilliseconds(350)
         };
         _nativeDesktopSyncTimer.Tick += OnNativeDesktopSyncTimerTick;
+        _nativeDesktopObservationTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromSeconds(2)
+        };
+        _nativeDesktopObservationTimer.Tick += OnNativeDesktopObservationTimerTick;
 
         ApplyCurrentDesktopLayout();
 
@@ -310,13 +317,15 @@ public partial class MainWindow : Window
         FenceViewModel fence,
         FenceBounds bounds,
         FenceSnapMode snapMode,
-        FenceSnapState? snapState = null)
+        FenceSnapState? snapState = null,
+        bool forceNative = false)
     {
         if (DataContext is not MainViewModel viewModel)
         {
             return false;
         }
 
+        var previousBounds = new FenceBounds(fence.CanvasX, fence.CanvasY, fence.Width, fence.Height);
         var changed = viewModel.PreviewFenceBounds(
                 fence,
                 bounds.X,
@@ -327,22 +336,39 @@ public partial class MainWindow : Window
                 GetDesktopHeight(),
                 snapMode,
                 snapState);
-        if (changed && (System.DateTime.UtcNow - _lastNativeFencePreview).TotalMilliseconds >= 50)
+        if (!changed)
         {
-            _lastNativeFencePreview = System.DateTime.UtcNow;
-            PreviewNativeFenceMembers(fence, bounds);
+            return false;
         }
 
-        return changed;
+        var source = _config.Fences.FirstOrDefault(candidate => candidate.Id == fence.Id);
+        if (source?.Items.Count > 0)
+        {
+            if (!forceNative &&
+                (System.DateTime.UtcNow - _lastNativeFencePreview).TotalMilliseconds < 50)
+            {
+                fence.SetPreviewCanvasBounds(previousBounds);
+                return false;
+            }
+
+            _lastNativeFencePreview = System.DateTime.UtcNow;
+            if (!PreviewNativeFenceMembers(fence, bounds))
+            {
+                fence.SetPreviewCanvasBounds(previousBounds);
+                return false;
+            }
+        }
+
+        return true;
     }
 
-    private void PreviewNativeFenceMembers(FenceViewModel fence, FenceBounds bounds)
+    private bool PreviewNativeFenceMembers(FenceViewModel fence, FenceBounds bounds)
     {
         var source = _config.Fences.FirstOrDefault(candidate => candidate.Id == fence.Id);
         if (source is null || source.Items.Count == 0 ||
             !_nativeDesktopGateway.TryGetSnapshot(out var snapshot))
         {
-            return;
+            return source?.Items.Count == 0;
         }
 
         var desktopLayout = GetCurrentWpfDesktopLayout();
@@ -363,22 +389,23 @@ public partial class MainWindow : Window
         {
             Fences = _config.Fences.Select(candidate => candidate.Id == source.Id ? previewFence : candidate).ToList()
         };
-        var memberIdentities = source.Items
-            .Select(NativeDesktopFenceLayoutService.ResolveIdentity)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var positions = _fenceMemberLayoutEngine.CreateLayout(previewConfig, snapshot, desktopLayout).Positions
-            .Where(pair => memberIdentities.Contains(NativeDesktopIdentity.Normalize(pair.Key)))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
-        var layout = new NativeDesktopFenceLayoutResult(positions, new Dictionary<string, int>());
-        var state = CreateNativeFenceLayoutState(layout, snapshot, desktopLayout);
+        var layout = _fenceMemberLayoutEngine.CreateLayout(previewConfig, snapshot, desktopLayout);
+        var state = CreateNativeFenceLayoutState(
+            layout,
+            snapshot,
+            desktopLayout,
+            previewConfig.Fences);
         var result = _desktopFenceEnhancementHost.ApplyMemberLayout(state);
         if (!result.Succeeded)
         {
             WriteLayerTrace($"Native fence preview skipped: {result.Error}");
+            return false;
         }
         else
         {
             _nativeMemberPlacements = state.Members;
+            UpdateNativeMemberHoles(state, desktopLayout);
+            return true;
         }
     }
 
@@ -945,6 +972,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        ContentRendered -= OnMainContentRendered;
         SourceInitialized -= OnSourceInitialized;
         StateChanged -= OnWindowStateChanged;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
@@ -968,6 +996,8 @@ public partial class MainWindow : Window
         _desktopFenceEnhancementHost.Dispose();
         _nativeDesktopSyncTimer.Stop();
         _nativeDesktopSyncTimer.Tick -= OnNativeDesktopSyncTimerTick;
+        _nativeDesktopObservationTimer.Stop();
+        _nativeDesktopObservationTimer.Tick -= OnNativeDesktopObservationTimerTick;
         _desktopFolderWatcher.Dispose();
         _imageLoadCancellation.Cancel();
         _itemImageLoadService.Dispose();
@@ -997,10 +1027,11 @@ public partial class MainWindow : Window
         if (!_desktopWindowLayer.AttachToDesktop(this, bounds))
         {
             WriteLayerTrace(_desktopWindowLayer.LastStatus);
-            return;
         }
-
-        WriteLayerTrace(_desktopWindowLayer.LastStatus);
+        else
+        {
+            WriteLayerTrace(_desktopWindowLayer.LastStatus);
+        }
         SetLayoutMode(false);
         _inputRoutingMouseHook = GlobalMousePositionHook.Start((x, y) =>
         {
@@ -1010,14 +1041,15 @@ public partial class MainWindow : Window
         });
         WriteLayerTrace($"Desktop input routing hook installed={_inputRoutingMouseHook.IsInstalled}.");
         _nativeDesktopMouseUpHook = GlobalMouseUpHook.Start(
+            (x, y) => Dispatcher.BeginInvoke(
+                () => BeginNativeFenceDrag(x, y),
+                DispatcherPriority.Input),
+            (x, y) => Dispatcher.BeginInvoke(
+                ActivateShellFenceDropTargets,
+                DispatcherPriority.Input),
             (x, y) => Dispatcher.BeginInvoke(() =>
             {
-                BeginNativeFenceDrag(x, y);
-                ActivateShellFenceDropTargets();
-            }, DispatcherPriority.Input),
-            (x, y) => Dispatcher.BeginInvoke(() =>
-            {
-                CancelNativeFenceDrag();
+                CompleteNativeFenceDrag(x, y);
                 DeactivateShellFenceDropTargetsAfterRelease();
             }, DispatcherPriority.Normal));
         WriteLayerTrace($"Native mouse hook installed={_nativeDesktopMouseUpHook.IsInstalled}.");
@@ -1031,6 +1063,7 @@ public partial class MainWindow : Window
             "off",
             StringComparison.OrdinalIgnoreCase));
         ScheduleNativeDesktopSync(synchronizeMembership: false);
+        _nativeDesktopObservationTimer.Start();
         _desktopLayerMaintenanceTimer?.Start();
 
         if (DataContext is MainViewModel viewModel)
@@ -1182,6 +1215,15 @@ public partial class MainWindow : Window
         _showDesktopRecoveryTimer.Start();
     }
 
+    private void OnMainContentRendered(object? sender, EventArgs e)
+    {
+        var bounds = DesktopWindowBounds.FromLayout(GetCurrentWpfDesktopLayout());
+        if (!_desktopWindowLayer.AttachToDesktop(this, bounds))
+        {
+            WriteLayerTrace(_desktopWindowLayer.LastStatus);
+        }
+    }
+
     private bool IsFenceChromePoint(int screenX, int screenY)
     {
         if (DataContext is not MainViewModel viewModel)
@@ -1205,8 +1247,26 @@ public partial class MainWindow : Window
         return viewModel.Fences.Any(fence =>
             canvasPoint.X >= fence.CanvasX &&
             canvasPoint.X <= fence.CanvasX + fence.Width &&
-            canvasPoint.Y >= fence.CanvasY + 30 &&
+            canvasPoint.Y >= fence.CanvasY + 36 &&
             canvasPoint.Y <= fence.CanvasY + fence.Height);
+    }
+
+    private bool IsFenceHeaderOrResizeHandlePoint(int screenX, int screenY)
+    {
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return false;
+        }
+
+        var canvasPoint = PointFromScreen(new System.Windows.Point(screenX, screenY));
+        return NativeFenceChromeHitTest.IsInteractivePoint(
+            viewModel.Fences.Select(fence => new FenceBounds(
+                fence.CanvasX,
+                fence.CanvasY,
+                fence.Width,
+                fence.Height)),
+            canvasPoint.X,
+            canvasPoint.Y);
     }
 
     private bool IsPointInsideFence(int screenX, int screenY)
@@ -1230,6 +1290,11 @@ public partial class MainWindow : Window
             _isDesktopMenuVisible || CoverMenuOverlay.Visibility == Visibility.Visible)
         {
             return true;
+        }
+
+        if (_useNativeFenceMembers && _nativeMemberPlacements.Count == 0)
+        {
+            return IsFenceHeaderOrResizeHandlePoint(screenX, screenY);
         }
 
         return !IsNativeMemberSlotPoint(screenX, screenY) && IsFenceChromePoint(screenX, screenY);
@@ -2056,6 +2121,14 @@ public partial class MainWindow : Window
         _nativeDesktopSyncTimer.Start();
     }
 
+    private void OnNativeDesktopObservationTimerTick(object? sender, EventArgs e)
+    {
+        if (!_nativeDesktopSyncTimer.IsEnabled && !_nativeMembershipSyncPending)
+        {
+            ScheduleNativeDesktopSync(synchronizeMembership: false);
+        }
+    }
+
     private void BeginNativeFenceDrag(int x, int y)
     {
         _nativeFenceDrag = null;
@@ -2116,6 +2189,21 @@ public partial class MainWindow : Window
             return false;
         }
 
+        var previousMemberIdentities = _config.Fences
+            .SelectMany(fence => fence.Items)
+            .Select(NativeDesktopFenceLayoutService.ResolveIdentity)
+            .Where(identity => identity.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var droppedIdentities = result.ShellIdentities
+            .Select(NativeDesktopIdentity.Normalize)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var vacatedPositions = snapshot.Items
+            .Where(item =>
+                droppedIdentities.Contains(NativeDesktopIdentity.Normalize(item.ShellIdentity)) &&
+                !previousMemberIdentities.Contains(NativeDesktopIdentity.Normalize(item.ShellIdentity)))
+            .Select(item => item.Position)
+            .ToList();
+
         var committed = _shellFenceDropMembershipService.TryCommit(
             _config,
             result,
@@ -2123,9 +2211,35 @@ public partial class MainWindow : Window
             GetCurrentWpfDesktopLayout(),
             _nativeDesktopGateway,
             _fenceMemberLayoutEngine,
+            out var membershipCommit,
             out var error);
         if (committed)
         {
+            var desktopLayout = GetCurrentWpfDesktopLayout();
+            var layout = _fenceMemberLayoutEngine.CreateLayout(_config, snapshot, desktopLayout);
+            var loosePositions = StableDesktopCompactionService.CreateMoves(
+                _config,
+                snapshot,
+                desktopLayout,
+                vacatedPositions);
+            layout = layout with { LoosePositions = loosePositions };
+            if (!ApplyNativeFenceLayout(layout, snapshot, desktopLayout))
+            {
+                membershipCommit?.Revert();
+                if (DataContext is MainViewModel rollbackViewModel)
+                {
+                    rollbackViewModel.RefreshFenceItemsFromConfig();
+                }
+
+                var rollbackLayout = _fenceMemberLayoutEngine.CreateLayout(_config, snapshot, desktopLayout);
+                _ = ApplyNativeFenceLayout(rollbackLayout, snapshot, desktopLayout);
+                WriteLayerTrace("Shell fence drop rolled back because Explorer did not confirm the native layout.");
+                Dispatcher.BeginInvoke(
+                    () => _shellFenceDropTargetService.Deactivate(),
+                    DispatcherPriority.ContextIdle);
+                return false;
+            }
+
             if (DataContext is MainViewModel viewModel)
             {
                 viewModel.RefreshFenceItemsFromConfig();
@@ -2181,6 +2295,24 @@ public partial class MainWindow : Window
 
     private void OnNativeDesktopSyncTimerTick(object? sender, EventArgs e)
     {
+        try
+        {
+            SynchronizeNativeDesktop();
+        }
+        catch (Exception ex)
+        {
+            _nativeMembershipSyncPending = false;
+            _membershipSyncRetryCount = 0;
+            _nativeFenceDrag = null;
+            _nativeFenceDragEnd = null;
+            _nativeDesktopSyncTimer.Stop();
+            _nativeDesktopSyncTimer.Interval = TimeSpan.FromMilliseconds(350);
+            WriteLayerTrace($"Native desktop sync failed safely: {ex.Message}");
+        }
+    }
+
+    private void SynchronizeNativeDesktop()
+    {
         _nativeDesktopSyncTimer.Stop();
         var hasSnapshot = _nativeDesktopGateway.TryGetSnapshot(out var snapshot);
         if (!hasSnapshot)
@@ -2197,6 +2329,7 @@ public partial class MainWindow : Window
         }
         var changed = NativeDesktopFenceLayoutService.MigrateShellIdentities(_config, snapshot);
         FenceMembershipChange? membershipChange = null;
+        FenceDragTransaction? completedDrag = null;
         if (!_nativeInitialLayoutPending &&
             _nativeMembershipSyncPending &&
             _nativeFenceDrag is { } drag &&
@@ -2222,6 +2355,7 @@ public partial class MainWindow : Window
                 end.X,
                 end.Y);
             membershipChange?.Apply();
+            completedDrag = drag;
             WriteLayerTrace($"Native fence drag committed: identity={drag.Identity}, changed={membershipChange?.HasChanges == true}.");
         }
 
@@ -2238,6 +2372,20 @@ public partial class MainWindow : Window
             }
         }
         var layout = _fenceMemberLayoutEngine.CreateLayout(_config, snapshot, desktopLayout);
+        if (membershipChange?.HasChanges == true &&
+            completedDrag is { OriginalFenceId: null } joinedDrag &&
+            _config.Fences.Any(fence => fence.Items.Any(item => string.Equals(
+                NativeDesktopFenceLayoutService.ResolveIdentity(item),
+                joinedDrag.Identity,
+                StringComparison.OrdinalIgnoreCase))))
+        {
+            var loosePositions = StableDesktopCompactionService.CreateMoves(
+                _config,
+                snapshot,
+                desktopLayout,
+                [joinedDrag.StartPosition]);
+            layout = layout with { LoosePositions = loosePositions };
+        }
         ApplyNativeFenceLayout(layout, snapshot, desktopLayout);
 
         _nativeInitialLayoutPending = false;
@@ -2263,46 +2411,74 @@ public partial class MainWindow : Window
         _nativeDesktopSyncTimer.Interval = TimeSpan.FromMilliseconds(350);
     }
 
-    private void ApplyNativeFenceLayout(
+    private bool ApplyNativeFenceLayout(
         NativeDesktopFenceLayoutResult layout,
         NativeDesktopSnapshot snapshot,
         DesktopLayout desktopLayout)
     {
         SetNativeMemberPresentation(true);
         var state = CreateNativeFenceLayoutState(layout, snapshot, desktopLayout);
-        if (!_desktopFenceEnhancementHost.IsActive || _nativeFenceApplyFailureCount >= 3)
+        var avoidanceMoves = LooseDesktopIconAvoidanceService.CreateMoves(snapshot, state, desktopLayout);
+        if (avoidanceMoves.Count > 0)
+        {
+            state = state with
+            {
+                LooseItems = state.EffectiveLooseItems.Select(item =>
+                {
+                    var identity = NativeDesktopIdentity.Normalize(item.ShellIdentity);
+                    return avoidanceMoves.TryGetValue(identity, out var target)
+                        ? item with { X = target.X, Y = target.Y }
+                        : item;
+                }).ToList()
+            };
+        }
+        if (!_desktopFenceEnhancementHost.IsActive || !_nativeFenceCircuitBreaker.CanAttempt)
         {
             _nativeMemberPlacements = [];
+            ClearNativeMemberHoles();
             _desktopFenceEnhancementHost.RestoreAllIcons();
-            return;
+            return false;
         }
 
         var result = _desktopFenceEnhancementHost.ApplyMemberLayout(state);
         if (!result.Succeeded)
         {
-            _nativeFenceApplyFailureCount++;
-            _nativeMemberPlacements = [];
-            _desktopFenceEnhancementHost.RestoreAllIcons();
-            WriteLayerTrace($"Native fence layout failed ({_nativeFenceApplyFailureCount}/3): {result.Error}");
-            return;
+            _nativeFenceCircuitBreaker.RecordFailure();
+            if (!_nativeFenceCircuitBreaker.CanAttempt)
+            {
+                _nativeMemberPlacements = [];
+                ClearNativeMemberHoles();
+                _desktopFenceEnhancementHost.RestoreAllIcons();
+            }
+            WriteLayerTrace($"Native fence layout failed ({_nativeFenceCircuitBreaker.FailureCount}/3): {result.Error}");
+            return false;
         }
 
-        _nativeFenceApplyFailureCount = 0;
+        _nativeFenceCircuitBreaker.RecordSuccess();
         _nativeMemberPlacements = state.Members;
+        UpdateNativeMemberHoles(state, desktopLayout);
+        return true;
     }
 
     private NativeFenceLayoutState CreateNativeFenceLayoutState(
         NativeDesktopFenceLayoutResult layout,
         NativeDesktopSnapshot snapshot,
-        DesktopLayout desktopLayout)
+        DesktopLayout desktopLayout,
+        IReadOnlyList<FenceConfig>? fenceConfigs = null)
     {
         var generation = Interlocked.Increment(ref _nativeFenceLayoutGeneration);
         var scale = Math.Max(0.01, desktopLayout.RootDpiScale);
         var header = (int)Math.Round(36 * scale);
         var fences = new List<NativeFenceContentBounds>();
         var members = new List<NativeFenceMemberPlacement>();
+        var effectiveFences = fenceConfigs ?? _config.Fences;
+        var memberIdentities = effectiveFences
+            .SelectMany(fence => fence.Items)
+            .Select(NativeDesktopFenceLayoutService.ResolveIdentity)
+            .Where(identity => identity.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var fence in _config.Fences)
+        foreach (var fence in effectiveFences)
         {
             var canvasBounds = MonitorLayoutService.ToCanvasBounds(fence, desktopLayout);
             var topLeft = DesktopCoordinateMapper.CanvasToScreenPixels(canvasBounds.X, canvasBounds.Y, desktopLayout);
@@ -2331,7 +2507,23 @@ public partial class MainWindow : Window
             }
         }
 
-        return new NativeFenceLayoutState(generation, fences, members);
+        var looseItems = snapshot.Items
+            .Select(item => new
+            {
+                Item = item,
+                Identity = NativeDesktopIdentity.Normalize(item.ShellIdentity)
+            })
+            .Where(item => item.Identity.Length > 0 && !memberIdentities.Contains(item.Identity))
+            .Select(item =>
+            {
+                var position = layout.EffectiveLoosePositions.TryGetValue(item.Identity, out var desired)
+                    ? desired
+                    : item.Item.Position;
+                return new NativeDesktopLoosePlacement(item.Item.ShellIdentity, position.X, position.Y);
+            })
+            .ToList();
+
+        return new NativeFenceLayoutState(generation, fences, members, looseItems);
     }
 
     private void SetNativeMemberPresentation(bool enabled)
@@ -2341,12 +2533,58 @@ public partial class MainWindow : Window
         {
             foreach (var fence in viewModel.Fences) fence.UseNativeMembers = enabled;
         }
+
+        if (!enabled)
+        {
+            _nativeMemberPlacements = [];
+            ClearNativeMemberHoles();
+        }
+    }
+
+    private void UpdateNativeMemberHoles(NativeFenceLayoutState state, DesktopLayout desktopLayout)
+    {
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        var scale = Math.Max(0.01, desktopLayout.RootDpiScale);
+        foreach (var fence in viewModel.Fences)
+        {
+            fence.NativeMemberHoles = state.Members
+                .Where(member => string.Equals(member.FenceId, fence.Id, StringComparison.OrdinalIgnoreCase))
+                .Select(member =>
+                {
+                    var canvas = DesktopCoordinateMapper.ScreenPixelsToCanvas(
+                        member.SlotLeft,
+                        member.SlotTop,
+                        desktopLayout);
+                    return new FenceBounds(
+                        canvas.X - fence.CanvasX,
+                        canvas.Y - fence.CanvasY - 36,
+                        (member.SlotRight - member.SlotLeft) / scale,
+                        (member.SlotBottom - member.SlotTop) / scale);
+                })
+                .ToList();
+        }
+    }
+
+    private void ClearNativeMemberHoles()
+    {
+        if (DataContext is MainViewModel viewModel)
+        {
+            foreach (var fence in viewModel.Fences)
+            {
+                fence.NativeMemberHoles = [];
+            }
+        }
     }
 
     private bool IsNativeMemberSlotPoint(int screenX, int screenY) =>
-        _useNativeFenceMembers && _nativeMemberPlacements.Any(member =>
-            screenX >= member.SlotLeft && screenX < member.SlotRight &&
-            screenY >= member.SlotTop && screenY < member.SlotBottom);
+        _useNativeFenceMembers && NativeFenceInputRouting.IsMemberSlotPoint(
+            _nativeMemberPlacements,
+            screenX,
+            screenY);
 
     private bool HaveNativeDesktopPositionsChanged(NativeDesktopSnapshot snapshot)
     {

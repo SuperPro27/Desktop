@@ -6,7 +6,7 @@ public static class NativeFenceChromeHitTest
         IEnumerable<FenceBounds> fences,
         double x,
         double y,
-        double headerHeight = 30,
+        double headerHeight = 36,
         double resizeHandleSize = 20)
     {
         foreach (var fence in fences)
