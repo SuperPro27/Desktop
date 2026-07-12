@@ -15,7 +15,7 @@ public sealed class VersionManagementTests
 
         var properties = LoadFirstPropertyGroup(propsPath);
         Assert.Equal("1.1.2", properties["VersionPrefix"]);
-        Assert.Equal("37", properties["VersionRevision"]);
+        Assert.Equal("39", properties["VersionRevision"]);
         Assert.Equal("$(VersionPrefix).$(VersionRevision)", properties["ProductVersion"]);
         Assert.Equal("$(ProductVersion)", properties["Version"]);
         Assert.Equal("$(ProductVersion)", properties["AssemblyVersion"]);
@@ -131,7 +131,7 @@ public sealed class VersionManagementTests
     {
         var config = AppConfig.CreateDefault();
 
-        Assert.Equal(7, config.Version);
+        Assert.Equal(8, config.Version);
     }
 
     private static Dictionary<string, string> LoadFirstPropertyGroup(string propsPath)

@@ -95,10 +95,15 @@ namespace
             return 22;
         }
 
-        wchar_t reply[64]{};
+        wchar_t reply[4096]{};
         DWORD read = 0;
-        bool success = ReadFile(pipe, reply, sizeof(reply) - sizeof(wchar_t), &read, nullptr) != FALSE &&
-            std::wstring(reply, read / sizeof(wchar_t)) == L"ok";
+        bool success = false;
+        if (ReadFile(pipe, reply, sizeof(reply) - sizeof(wchar_t), &read, nullptr) != FALSE)
+        {
+            const std::wstring response(reply, read / sizeof(wchar_t));
+            std::wcout << response;
+            success = response == L"ok" || response.rfind(L"ok ", 0) == 0;
+        }
         CloseHandle(pipe);
         return success ? 0 : 23;
     }
@@ -115,4 +120,3 @@ int wmain(int argc, wchar_t** argv)
     }
     return SendCommand(command);
 }
-

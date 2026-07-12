@@ -25,7 +25,7 @@ public sealed class ShellFenceDropMembershipServiceTests
         var member = Assert.Single(config.Fences[0].Items);
         Assert.Equal(700, member.LastUnfencedX);
         Assert.Equal(500, member.LastUnfencedY);
-        Assert.NotEmpty(gateway.Positions);
+        Assert.Empty(gateway.Positions);
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class ShellFenceDropMembershipServiceTests
     }
 
     [Fact]
-    public void NativeFailure_RestoresMembershipAndOrder()
+    public void LegacyVisibilityFailure_DoesNotBlockNativeMembershipTransfer()
     {
         var config = CreateConfig();
         var original = new FenceItemConfig
@@ -84,7 +84,7 @@ public sealed class ShellFenceDropMembershipServiceTests
             Width = 320,
             Height = 300
         });
-        var gateway = new FakeGateway { ShouldFail = true };
+        var gateway = new FakeGateway { ShouldFailVisibility = true };
 
         var committed = new ShellFenceDropMembershipService().TryCommit(
             config,
@@ -98,14 +98,14 @@ public sealed class ShellFenceDropMembershipServiceTests
             new FenceMemberLayoutEngine(),
             out _);
 
-        Assert.False(committed);
-        Assert.Same(original, Assert.Single(config.Fences[0].Items));
-        Assert.Equal(7, original.ManualOrder);
-        Assert.Empty(config.Fences[1].Items);
+        Assert.True(committed);
+        Assert.Empty(config.Fences[0].Items);
+        Assert.Same(original, Assert.Single(config.Fences[1].Items));
+        Assert.Equal(0, original.ManualOrder);
     }
 
     [Fact]
-    public void VisibilityFailure_RestoresMembershipAndOriginalDesktopPosition()
+    public void MembershipCommit_DoesNotUseLegacyVisibilityOrPositionWrites()
     {
         var config = CreateConfig();
         var originalPosition = new NativeDesktopPoint(700, 500);
@@ -120,10 +120,10 @@ public sealed class ShellFenceDropMembershipServiceTests
             new FenceMemberLayoutEngine(),
             out _);
 
-        Assert.False(committed);
-        Assert.Empty(config.Fences[0].Items);
-        Assert.Equal(originalPosition, gateway.Positions[@"C:\Desktop\one.txt"]);
-        Assert.Equal(2, gateway.PositionCallCount);
+        Assert.True(committed);
+        Assert.Single(config.Fences[0].Items);
+        Assert.Empty(gateway.Positions);
+        Assert.Equal(0, gateway.PositionCallCount);
     }
 
     private static AppConfig CreateConfig()

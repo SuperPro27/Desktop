@@ -291,16 +291,35 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
         _suppressNextClick = true;
         var window = Window.GetWindow(this) as MainWindow;
+        var session = new FenceMemberDragSession(fence.Id, _dragItem.Id);
+        System.Windows.QueryContinueDragEventHandler? queryContinueDrag = null;
+        var dragElement = dragSource as UIElement;
+        if (dragElement is not null)
+        {
+            queryContinueDrag = (_, args) =>
+            {
+                if (args.EscapePressed)
+                {
+                    session.Cancel();
+                }
+            };
+            dragElement.AddHandler(System.Windows.DragDrop.QueryContinueDragEvent, queryContinueDrag);
+        }
         window?.SetDesktopDragSurfaceActive(true);
         try
         {
-            System.Windows.DragDrop.DoDragDrop(
+            var effect = System.Windows.DragDrop.DoDragDrop(
                 dragSource,
                 FenceDragData.CreateFenceItemData(_dragItem, fence.Id),
                 System.Windows.DragDropEffects.Move);
+            window?.CompleteFenceMemberDrag(session, effect);
         }
         finally
         {
+            if (queryContinueDrag is not null && dragElement is not null)
+            {
+                dragElement.RemoveHandler(System.Windows.DragDrop.QueryContinueDragEvent, queryContinueDrag);
+            }
             window?.SetDesktopDragSurfaceActive(false);
             _dragItem = null;
         }

@@ -336,7 +336,7 @@ public sealed class NativeDesktopGateway : INativeDesktopGateway
 
             folderView2Object = Marshal.GetObjectForIUnknown(folderView2Pointer);
             return folderView2Object is IFolderView2 folderView2 &&
-                folderView2.SetCurrentFolderFlags(0x00000001, 0) >= 0;
+                folderView2.SetCurrentFolderFlags(0x00000005, 0) >= 0;
         }
         catch (Exception)
         {

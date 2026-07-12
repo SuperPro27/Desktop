@@ -21,9 +21,9 @@ public sealed class SchemaSixMigrationTests
         var changed = AppConfigMigrator.Migrate(config);
 
         Assert.True(changed);
-        Assert.Equal(7, config.Version);
+        Assert.Equal(8, config.Version);
         Assert.Equal([0, 1], config.Fences[0].Items.Select(item => item.ManualOrder));
         Assert.Empty(config.Fences[1].Items);
-        Assert.Equal("on", config.NativeFenceEnhancementMode);
+        Assert.Equal("native-layout", config.NativeFenceEnhancementMode);
     }
 }

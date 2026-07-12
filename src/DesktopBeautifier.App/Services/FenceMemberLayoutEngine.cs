@@ -76,15 +76,15 @@ public sealed class FenceMemberLayoutEngine : IFenceMemberLayoutEngine
             var capacity = columns * rows;
             var ordered = OrderItems(fence)
                 .Select(item => new { Item = item, Identity = NativeDesktopFenceLayoutService.ResolveIdentity(item) })
-                .Where(item => item.Identity.Length > 0 && nativeItems.ContainsKey(item.Identity))
+                .Where(item => item.Identity.Length > 0)
                 .ToList();
 
             for (var index = 0; index < Math.Min(capacity, ordered.Count); index++)
             {
                 var column = index % columns;
                 var row = index / columns;
-                var targetX = (int)Math.Round(topLeft.X - desktopLayout.PhysicalVirtualBounds.X) + padding + column * spacingX;
-                var targetY = (int)Math.Round(topLeft.Y - desktopLayout.PhysicalVirtualBounds.Y) + header + padding + row * spacingY;
+                var targetX = (int)Math.Round(topLeft.X - snapshot.ViewOriginScreen.X) + padding + column * spacingX;
+                var targetY = (int)Math.Round(topLeft.Y - snapshot.ViewOriginScreen.Y) + header + padding + row * spacingY;
                 positions[ordered[index].Identity] = new NativeDesktopPoint(targetX, targetY);
             }
 

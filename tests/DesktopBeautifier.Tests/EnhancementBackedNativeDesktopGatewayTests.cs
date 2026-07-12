@@ -37,7 +37,7 @@ public sealed class EnhancementBackedNativeDesktopGatewayTests
 
         public bool Start(string mode) => true;
         public bool Heartbeat() => true;
-        public bool ApplyVisibleAreas(IReadOnlyList<DesktopFenceVisibleArea> areas)
+        public bool ApplyHiddenMembers(IReadOnlyCollection<string> identities)
         {
             if (FailNextApply)
             {
@@ -46,9 +46,11 @@ public sealed class EnhancementBackedNativeDesktopGatewayTests
                 return false;
             }
 
-            LastIdentities = areas.SelectMany(area => area.MemberIdentities).ToList();
+            LastIdentities = identities.ToList();
             return true;
         }
+        public NativeFenceApplyResult ApplyMemberLayout(NativeFenceLayoutState state) =>
+            new(true, state.Generation, state.Members.Count, state.Members.Count, state.Members.Count);
         public void RestoreAllIcons() => IsActive = false;
         public void Stop() => RestoreAllIcons();
         public void Dispose() => Stop();

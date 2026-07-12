@@ -14,6 +14,7 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     private double _canvasY;
     private double _width;
     private double _height;
+    private bool _useNativeMembers;
 
     public FenceViewModel(FenceConfig config)
     {
@@ -239,6 +240,17 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     }
 
     public ObservableCollection<FenceItemConfig> Items { get; }
+
+    public bool UseNativeMembers
+    {
+        get => _useNativeMembers;
+        set
+        {
+            if (_useNativeMembers == value) return;
+            _useNativeMembers = value;
+            OnPropertyChanged();
+        }
+    }
 
     public FenceDragVisualState VisualState { get; } = new();
 

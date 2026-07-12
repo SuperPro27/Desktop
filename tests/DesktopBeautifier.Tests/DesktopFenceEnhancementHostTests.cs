@@ -43,10 +43,7 @@ public sealed class DesktopFenceEnhancementHostTests
                 });
 
             Assert.True(host.Start("on"));
-            Assert.True(host.ApplyVisibleAreas(
-            [
-                new DesktopFenceVisibleArea("one", 0, 0, 0, 0, [@"C:\Desktop\b.txt", @"C:\Desktop\a.txt"])
-            ]));
+            Assert.True(host.ApplyHiddenMembers([@"C:\Desktop\b.txt", @"C:\Desktop\a.txt"]));
             Assert.Equal(
                 [@"C:\Desktop\a.txt", @"C:\Desktop\b.txt"],
                 File.ReadAllLines(statePath),

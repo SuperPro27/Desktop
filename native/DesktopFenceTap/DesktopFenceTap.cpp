@@ -10,7 +10,9 @@
 #include <atomic>
 #include <fstream>
 #include <mutex>
+#include <sstream>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -26,6 +28,25 @@ namespace
     std::atomic<DWORD> g_ownerProcessId{0};
     HMODULE g_selfReference = nullptr;
     HANDLE g_unsubscribedEvent = nullptr;
+    constexpr UINT_PTR kReapplyTimer = 0xDB51;
+    bool g_applyingState = false;
+
+    struct MemberPlacement
+    {
+        std::wstring identity;
+        POINT position{};
+    };
+
+    struct LayoutState
+    {
+        long long generation = 0;
+        std::vector<MemberPlacement> members;
+    };
+
+    LayoutState g_pendingLayout;
+    LayoutState g_appliedLayout;
+    std::wstring g_layoutReply = L"error";
+    int g_layoutParseError = 0;
 
     std::wstring Normalize(std::wstring value)
     {
@@ -41,6 +62,93 @@ namespace
         }
 
         return value;
+    }
+
+    bool DecodeBase64(const std::wstring& encoded, std::wstring& value)
+    {
+        if (encoded.empty() || encoded.size() % 2 != 0) return false;
+        std::vector<BYTE> bytes;
+        bytes.reserve(encoded.size() / 2);
+        auto digit = [](wchar_t character) -> int
+        {
+            if (character >= L'0' && character <= L'9') return character - L'0';
+            if (character >= L'A' && character <= L'F') return character - L'A' + 10;
+            if (character >= L'a' && character <= L'f') return character - L'a' + 10;
+            return -1;
+        };
+        for (size_t index = 0; index < encoded.size(); index += 2)
+        {
+            const int high = digit(encoded[index]);
+            const int low = digit(encoded[index + 1]);
+            if (high < 0 || low < 0) return false;
+            bytes.push_back(static_cast<BYTE>((high << 4) | low));
+        }
+        int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+            reinterpret_cast<char*>(bytes.data()), static_cast<int>(bytes.size()), nullptr, 0);
+        if (length <= 0) return false;
+        value.assign(static_cast<size_t>(length), L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+            reinterpret_cast<char*>(bytes.data()), static_cast<int>(bytes.size()), value.data(), length);
+        return true;
+    }
+
+    bool ReadLayoutState(const std::wstring& path, LayoutState& state)
+    {
+        g_layoutParseError = 0;
+        std::ifstream stream(path, std::ios::binary);
+        if (!stream)
+        {
+            g_layoutParseError = 1;
+            return false;
+        }
+        std::string bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        if (bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xEF &&
+            static_cast<unsigned char>(bytes[1]) == 0xBB && static_cast<unsigned char>(bytes[2]) == 0xBF)
+        {
+            bytes.erase(0, 3);
+        }
+        int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), nullptr, 0);
+        if (length <= 0)
+        {
+            g_layoutParseError = 2;
+            return false;
+        }
+        std::wstring text(static_cast<size_t>(length), L'\0');
+        MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, bytes.data(), static_cast<int>(bytes.size()), text.data(), length);
+        LayoutState parsed;
+        std::wstringstream lines(text);
+        std::wstring line;
+        while (std::getline(lines, line))
+        {
+            if (!line.empty() && line.back() == L'\r') line.pop_back();
+            std::vector<std::wstring> fields;
+            size_t start = 0;
+            while (start <= line.size())
+            {
+                size_t end = line.find(L'\t', start);
+                fields.push_back(line.substr(start, end == std::wstring::npos ? std::wstring::npos : end - start));
+                if (end == std::wstring::npos) break;
+                start = end + 1;
+            }
+            if (fields.size() >= 3 && fields[0] == L"V")
+            {
+                if (fields[1] != L"2") { g_layoutParseError = 3; return false; }
+                parsed.generation = _wtoi64(fields[2].c_str());
+            }
+            else if (fields.size() >= 10 && fields[0] == L"I")
+            {
+                MemberPlacement member;
+                if (!DecodeBase64(fields[1], member.identity)) { g_layoutParseError = 4; return false; }
+                member.identity = Normalize(std::move(member.identity));
+                member.position.x = _wtoi(fields[4].c_str());
+                member.position.y = _wtoi(fields[5].c_str());
+                if (member.identity.empty()) { g_layoutParseError = 5; return false; }
+                parsed.members.push_back(std::move(member));
+            }
+        }
+        if (parsed.generation <= 0) { g_layoutParseError = 6; return false; }
+        state = std::move(parsed);
+        return true;
     }
 
     HWND FindDesktopDefView()
@@ -125,9 +233,9 @@ namespace
         return true;
     }
 
-    HRESULT GetDesktopFolderView(IFolderView** folderView)
+    HRESULT GetDesktopShellView(IShellView** shellView)
     {
-        *folderView = nullptr;
+        *shellView = nullptr;
         IShellWindows* shellWindows = nullptr;
         HRESULT result = CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&shellWindows));
         if (FAILED(result))
@@ -164,12 +272,19 @@ namespace
             return result;
         }
 
-        IShellView* shellView = nullptr;
-        result = browser->QueryActiveShellView(&shellView);
+        result = browser->QueryActiveShellView(shellView);
         browser->Release();
-        if (FAILED(result))
+        return result;
+    }
+
+    HRESULT GetDesktopFolderView(IFolderView** folderView)
+    {
+        *folderView = nullptr;
+        IShellView* shellView = nullptr;
+        HRESULT result = GetDesktopShellView(&shellView);
+        if (FAILED(result) || !shellView)
         {
-            return result;
+            return FAILED(result) ? result : E_NOINTERFACE;
         }
 
         result = shellView->QueryInterface(IID_PPV_ARGS(folderView));
@@ -177,7 +292,219 @@ namespace
         return result;
     }
 
-    void RebuildHiddenIndexes()
+    bool TryGetIdentityForPidl(IShellFolder* folder, PCUITEMID_CHILD pidl, std::wstring& identity)
+    {
+        identity.clear();
+        STRRET value{};
+        wchar_t buffer[32768]{};
+        const bool success =
+            SUCCEEDED(folder->GetDisplayNameOf(pidl, SHGDN_FORPARSING, &value)) &&
+            SUCCEEDED(StrRetToBufW(&value, pidl, buffer, static_cast<UINT>(std::size(buffer))));
+        if (success)
+        {
+            identity = Normalize(buffer);
+        }
+        return success;
+    }
+
+    bool TryGetIdentityAt(IFolderView* view, IShellFolder* folder, int index, std::wstring& identity)
+    {
+        PITEMID_CHILD pidl = nullptr;
+        if (FAILED(view->Item(index, &pidl)) || !pidl) return false;
+        const bool success = TryGetIdentityForPidl(folder, pidl, identity);
+        CoTaskMemFree(pidl);
+        return success;
+    }
+
+    bool RefreshDesktopView()
+    {
+        IShellView* shellView = nullptr;
+        if (FAILED(GetDesktopShellView(&shellView)) || !shellView)
+        {
+            return false;
+        }
+
+        const HRESULT result = shellView->Refresh();
+        shellView->Release();
+        return SUCCEEDED(result);
+    }
+
+    bool ApplyMemberLayout(const LayoutState& layout, int& matched, int& positioned)
+    {
+        matched = 0;
+        positioned = 0;
+        if (layout.generation < g_appliedLayout.generation)
+        {
+            return false;
+        }
+
+        if (layout.members.empty())
+        {
+            g_appliedLayout = layout;
+            return true;
+        }
+
+        IFolderView* view = nullptr;
+        if (FAILED(GetDesktopFolderView(&view)) || !view)
+        {
+            return false;
+        }
+        IShellFolder* folder = nullptr;
+        if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder)
+        {
+            view->Release();
+            return false;
+        }
+
+        std::vector<PCUITEMID_CHILD> pidls;
+        std::vector<POINT> points;
+        for (const auto& member : layout.members)
+        {
+            int count = 0;
+            if (FAILED(view->ItemCount(SVGIO_ALLVIEW, &count))) continue;
+            for (int index = 0; index < count; ++index)
+            {
+                PITEMID_CHILD pidl = nullptr;
+                if (FAILED(view->Item(index, &pidl)) || !pidl) continue;
+                std::wstring identity;
+                if (TryGetIdentityForPidl(folder, pidl, identity) && identity == member.identity)
+                {
+                    ++matched;
+                    pidls.push_back(pidl);
+                    points.push_back(member.position);
+                    break;
+                }
+                CoTaskMemFree(pidl);
+            }
+        }
+
+        bool succeeded = matched == static_cast<int>(layout.members.size());
+        if (succeeded)
+        {
+            IFolderView2* view2 = nullptr;
+            if (SUCCEEDED(view->QueryInterface(IID_PPV_ARGS(&view2))) && view2)
+            {
+                view2->SetCurrentFolderFlags(
+                    static_cast<FOLDERFLAGS>(FWF_AUTOARRANGE | FWF_SNAPTOGRID),
+                    static_cast<FOLDERFLAGS>(0));
+                view2->Release();
+            }
+            g_applyingState = true;
+            const HRESULT result = view->SelectAndPositionItems(
+                static_cast<UINT>(pidls.size()),
+                pidls.data(),
+                points.data(),
+                SVSI_POSITIONITEM);
+            g_applyingState = false;
+            succeeded = SUCCEEDED(result);
+            positioned = succeeded ? matched : 0;
+        }
+
+        for (auto pidl : pidls)
+        {
+            CoTaskMemFree(const_cast<PITEMID_CHILD>(pidl));
+        }
+        folder->Release();
+        view->Release();
+
+        if (succeeded)
+        {
+            {
+                std::scoped_lock lock(g_stateMutex);
+                g_hiddenIdentities.clear();
+                g_hiddenIndexes.clear();
+                g_appliedLayout = layout;
+            }
+            if (g_listView)
+            {
+                RedrawWindow(g_listView, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+            }
+        }
+        return succeeded;
+    }
+
+    bool TryGetMemberPosition(const std::wstring& requestedIdentity, POINT& position)
+    {
+        IFolderView* view = nullptr;
+        if (FAILED(GetDesktopFolderView(&view)) || !view) return false;
+        IShellFolder* folder = nullptr;
+        if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder)
+        {
+            view->Release();
+            return false;
+        }
+        bool found = false;
+        int count = 0;
+        if (SUCCEEDED(view->ItemCount(SVGIO_ALLVIEW, &count)))
+        {
+            for (int index = 0; index < count && !found; ++index)
+            {
+                PITEMID_CHILD pidl = nullptr;
+                if (FAILED(view->Item(index, &pidl)) || !pidl) continue;
+                std::wstring identity;
+                if (TryGetIdentityForPidl(folder, pidl, identity) && identity == requestedIdentity)
+                {
+                    found = SUCCEEDED(view->GetItemPosition(pidl, &position));
+                }
+                CoTaskMemFree(pidl);
+            }
+        }
+        folder->Release();
+        view->Release();
+        return found;
+    }
+
+    std::wstring EncodeHexUtf8(const std::wstring& value)
+    {
+        int length = WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+        std::string bytes(static_cast<size_t>(length), '\0');
+        WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), bytes.data(), length, nullptr, nullptr);
+        static constexpr wchar_t digits[] = L"0123456789ABCDEF";
+        std::wstring encoded;
+        encoded.reserve(bytes.size() * 2);
+        for (unsigned char byte : bytes)
+        {
+            encoded.push_back(digits[byte >> 4]);
+            encoded.push_back(digits[byte & 0x0F]);
+        }
+        return encoded;
+    }
+
+    bool TryFindIdentityByDisplayName(const std::wstring& requestedName, std::wstring& identity)
+    {
+        IFolderView* view = nullptr;
+        if (FAILED(GetDesktopFolderView(&view)) || !view) return false;
+        IShellFolder* folder = nullptr;
+        if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder)
+        {
+            view->Release();
+            return false;
+        }
+        bool found = false;
+        int count = 0;
+        if (SUCCEEDED(view->ItemCount(SVGIO_ALLVIEW, &count)))
+        {
+            for (int index = 0; index < count && !found; ++index)
+            {
+                PITEMID_CHILD pidl = nullptr;
+                if (FAILED(view->Item(index, &pidl)) || !pidl) continue;
+                STRRET display{};
+                wchar_t buffer[32768]{};
+                if (SUCCEEDED(folder->GetDisplayNameOf(pidl, SHGDN_NORMAL, &display)) &&
+                    SUCCEEDED(StrRetToBufW(&display, pidl, buffer, static_cast<UINT>(std::size(buffer)))) &&
+                    requestedName == buffer)
+                {
+                    found = TryGetIdentityForPidl(folder, pidl, identity);
+                }
+                CoTaskMemFree(pidl);
+            }
+        }
+        folder->Release();
+        view->Release();
+        return found;
+    }
+
+    bool RebuildHiddenIndexes()
     {
         std::unordered_set<std::wstring> identities;
         {
@@ -186,41 +513,41 @@ namespace
         }
 
         std::unordered_set<int> indexes;
+        bool succeeded = true;
         if (!identities.empty())
         {
             IFolderView* view = nullptr;
-            if (SUCCEEDED(GetDesktopFolderView(&view)) && view)
+            if (FAILED(GetDesktopFolderView(&view)) || !view)
+            {
+                succeeded = false;
+            }
+            else
             {
                 IShellFolder* folder = nullptr;
-                if (SUCCEEDED(view->GetFolder(IID_PPV_ARGS(&folder))) && folder)
+                if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder)
+                {
+                    succeeded = false;
+                }
+                else
                 {
                     int count = 0;
                     if (SUCCEEDED(view->ItemCount(SVGIO_ALLVIEW, &count)))
                     {
                         for (int index = 0; index < count; ++index)
                         {
-                            PITEMID_CHILD pidl = nullptr;
-                            if (FAILED(view->Item(index, &pidl)) || !pidl)
-                            {
-                                continue;
-                            }
-
-                            STRRET value{};
-                            wchar_t buffer[32768]{};
-                            if (SUCCEEDED(folder->GetDisplayNameOf(pidl, SHGDN_FORPARSING, &value)) &&
-                                SUCCEEDED(StrRetToBufW(&value, pidl, buffer, static_cast<UINT>(std::size(buffer)))) &&
-                                identities.contains(Normalize(buffer)))
+                            std::wstring identity;
+                            if (TryGetIdentityAt(view, folder, index, identity) && identities.contains(identity))
                             {
                                 indexes.insert(index);
                             }
-
-                            CoTaskMemFree(pidl);
                         }
                     }
-
+                    else
+                    {
+                        succeeded = false;
+                    }
                     folder->Release();
                 }
-
                 view->Release();
             }
         }
@@ -229,12 +556,54 @@ namespace
             std::scoped_lock lock(g_stateMutex);
             g_hiddenIndexes = std::move(indexes);
         }
-
         if (g_listView)
         {
-            InvalidateRect(g_listView, nullptr, TRUE);
-            UpdateWindow(g_listView);
+            RedrawWindow(g_listView, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
         }
+        return succeeded;
+    }
+
+    bool ApplyHiddenState(bool refreshFirst)
+    {
+        bool refreshed = true;
+        if (refreshFirst)
+        {
+            g_applyingState = true;
+            if (g_listView)
+            {
+                SendMessageW(g_listView, WM_SETREDRAW, FALSE, 0);
+            }
+            refreshed = RefreshDesktopView();
+            g_listView = g_defView
+                ? FindWindowExW(g_defView, nullptr, L"SysListView32", nullptr)
+                : nullptr;
+            if (g_listView)
+            {
+                SendMessageW(g_listView, WM_SETREDRAW, TRUE, 0);
+            }
+            g_applyingState = false;
+        }
+
+        return refreshed && RebuildHiddenIndexes();
+    }
+
+    LRESULT CALLBACK ListViewSubclassProc(
+        HWND window,
+        UINT message,
+        WPARAM wParam,
+        LPARAM lParam,
+        UINT_PTR,
+        DWORD_PTR)
+    {
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+        if (!g_applyingState &&
+            (message == LVM_ARRANGE || message == LVM_SETITEMPOSITION32 ||
+             message == WM_SIZE || message == WM_DISPLAYCHANGE))
+        {
+            KillTimer(g_defView, kReapplyTimer);
+            SetTimer(g_defView, kReapplyTimer, 180, nullptr);
+        }
+        return result;
     }
 
     LRESULT CALLBACK DefViewSubclassProc(
@@ -249,15 +618,15 @@ namespace
         {
             if (wParam == 1)
             {
+                KillTimer(window, kReapplyTimer);
                 {
                     std::scoped_lock lock(g_stateMutex);
                     g_hiddenIdentities.clear();
-                    g_hiddenIndexes.clear();
                 }
+                ApplyHiddenState(true);
                 if (g_listView)
                 {
-                    InvalidateRect(g_listView, nullptr, TRUE);
-                    UpdateWindow(g_listView);
+                    RemoveWindowSubclass(g_listView, ListViewSubclassProc, 2);
                 }
                 RemoveWindowSubclass(window, DefViewSubclassProc, 1);
                 if (g_unsubscribedEvent)
@@ -267,11 +636,52 @@ namespace
                 return 0;
             }
 
-            RebuildHiddenIndexes();
+            if (wParam == 3)
+            {
+                LayoutState layout;
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    layout = g_pendingLayout;
+                }
+                int matched = 0;
+                int positioned = 0;
+                const bool succeeded = ApplyMemberLayout(layout, matched, positioned);
+                g_layoutReply = succeeded
+                    ? L"ok " + std::to_wstring(layout.generation) + L" " +
+                        std::to_wstring(layout.members.size()) + L" " +
+                        std::to_wstring(matched) + L" " + std::to_wstring(positioned)
+                    : L"error layout " + std::to_wstring(layout.generation) + L" " +
+                        std::to_wstring(layout.members.size()) + L" " + std::to_wstring(matched) +
+                        (layout.members.empty() ? L"" : L" " + layout.members.front().identity);
+                return succeeded ? 1 : 0;
+            }
+
+            ApplyHiddenState(wParam == 2);
             return 0;
         }
 
-        if (message == WM_NOTIFY && lParam)
+        if (message == WM_TIMER && wParam == kReapplyTimer)
+        {
+            KillTimer(window, kReapplyTimer);
+            LayoutState layout;
+            {
+                std::scoped_lock lock(g_stateMutex);
+                layout = g_appliedLayout;
+            }
+            if (layout.generation > 0)
+            {
+                int matched = 0;
+                int positioned = 0;
+                ApplyMemberLayout(layout, matched, positioned);
+            }
+            else
+            {
+                ApplyHiddenState(false);
+            }
+            return 0;
+        }
+
+        if (message == WM_NOTIFY && lParam && !g_applyingState)
         {
             auto* header = reinterpret_cast<NMHDR*>(lParam);
             if (header->hwndFrom == g_listView && header->code == NM_CUSTOMDRAW)
@@ -279,8 +689,7 @@ namespace
                 auto* draw = reinterpret_cast<NMLVCUSTOMDRAW*>(lParam);
                 if (draw->nmcd.dwDrawStage == CDDS_PREPAINT)
                 {
-                    LRESULT original = DefSubclassProc(window, message, wParam, lParam);
-                    return original | CDRF_NOTIFYITEMDRAW;
+                    return DefSubclassProc(window, message, wParam, lParam) | CDRF_NOTIFYITEMDRAW;
                 }
 
                 if (draw->nmcd.dwDrawStage == CDDS_ITEMPREPAINT)
@@ -292,6 +701,13 @@ namespace
                         return CDRF_SKIPDEFAULT;
                     }
                 }
+            }
+
+            if (header->hwndFrom == g_listView &&
+                (header->code == LVN_INSERTITEM || header->code == LVN_DELETEALLITEMS))
+            {
+                KillTimer(window, kReapplyTimer);
+                SetTimer(window, kReapplyTimer, 180, nullptr);
             }
         }
 
@@ -308,6 +724,12 @@ namespace
 
         WaitForSingleObject(process, INFINITE);
         CloseHandle(process);
+        DWORD expectedOwner = processId;
+        if (!g_ownerProcessId.compare_exchange_strong(expectedOwner, 0))
+        {
+            return;
+        }
+
         {
             std::scoped_lock lock(g_stateMutex);
             g_hiddenIdentities.clear();
@@ -315,12 +737,13 @@ namespace
 
         if (g_defView)
         {
-            PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 0, 0);
+            PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 2, 0);
         }
     }
 
     DWORD WINAPI PipeThread(void*)
     {
+        const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
         while (true)
         {
             HANDLE pipe = CreateNamedPipeW(
@@ -351,12 +774,61 @@ namespace
                         std::unordered_set<std::wstring> identities;
                         if (ReadUtf8Lines(command.substr(6), identities))
                         {
+                            bool requiresRefresh = false;
                             {
                                 std::scoped_lock lock(g_stateMutex);
+                                requiresRefresh = std::any_of(
+                                    g_hiddenIdentities.begin(),
+                                    g_hiddenIdentities.end(),
+                                    [&identities](const std::wstring& identity)
+                                    {
+                                        return !identities.contains(identity);
+                                    });
                                 g_hiddenIdentities = std::move(identities);
                             }
-                            PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 0, 0);
+                            SendMessageW(g_defView, kDesktopFenceTapApplyMessage, requiresRefresh ? 2 : 0, 0);
                             reply = L"ok";
+                        }
+                    }
+                    else if (command.rfind(L"layout ", 0) == 0)
+                    {
+                        LayoutState layout;
+                        if (ReadLayoutState(command.substr(7), layout))
+                        {
+                            int matched = 0;
+                            int positioned = 0;
+                            const bool succeeded = ApplyMemberLayout(layout, matched, positioned);
+                            reply = succeeded
+                                ? L"ok " + std::to_wstring(layout.generation) + L" " +
+                                    std::to_wstring(layout.members.size()) + L" " +
+                                    std::to_wstring(matched) + L" " + std::to_wstring(positioned)
+                                : L"error layout " + std::to_wstring(layout.generation) + L" " +
+                                    std::to_wstring(layout.members.size()) + L" " + std::to_wstring(matched) +
+                                    (layout.members.empty() ? L"" : L" " + layout.members.front().identity);
+                        }
+                        else
+                        {
+                            reply = L"error parse " + std::to_wstring(g_layoutParseError);
+                        }
+                    }
+                    else if (command.rfind(L"position ", 0) == 0)
+                    {
+                        std::wstring identity;
+                        POINT position{};
+                        if (DecodeBase64(command.substr(9), identity) &&
+                            TryGetMemberPosition(Normalize(std::move(identity)), position))
+                        {
+                            reply = L"ok " + std::to_wstring(position.x) + L" " + std::to_wstring(position.y);
+                        }
+                    }
+                    else if (command.rfind(L"identity ", 0) == 0)
+                    {
+                        std::wstring displayName;
+                        std::wstring identity;
+                        if (DecodeBase64(command.substr(9), displayName) &&
+                            TryFindIdentityByDisplayName(displayName, identity))
+                        {
+                            reply = L"ok " + EncodeHexUtf8(identity);
                         }
                     }
                     else if (command == L"restore")
@@ -365,7 +837,7 @@ namespace
                             std::scoped_lock lock(g_stateMutex);
                             g_hiddenIdentities.clear();
                         }
-                        PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 0, 0);
+                        SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 2, 0);
                         reply = L"ok";
                     }
                     else if (command == L"status")
@@ -375,7 +847,7 @@ namespace
                     else if (command == L"stop")
                     {
                         ResetEvent(g_unsubscribedEvent);
-                        PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
+                        SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
                         reply = WaitForSingleObject(g_unsubscribedEvent, 3000) == WAIT_OBJECT_0
                             ? L"ok"
                             : L"error";
@@ -393,13 +865,9 @@ namespace
                             if (thread)
                             {
                                 CloseHandle(thread);
-                                reply = L"ok";
                             }
                         }
-                        else
-                        {
-                            reply = L"ok";
-                        }
+                        reply = L"ok";
                     }
                 }
             }
@@ -414,6 +882,7 @@ namespace
             {
                 CloseHandle(g_unsubscribedEvent);
                 g_unsubscribedEvent = nullptr;
+                if (SUCCEEDED(comResult)) CoUninitialize();
                 FreeLibraryAndExitThread(g_selfReference, 0);
             }
         }
@@ -428,7 +897,9 @@ namespace
             &g_selfReference);
         g_defView = FindDesktopDefView();
         g_listView = g_defView ? FindWindowExW(g_defView, nullptr, L"SysListView32", nullptr) : nullptr;
-        if (!g_defView || !g_listView || !SetWindowSubclass(g_defView, DefViewSubclassProc, 1, 0))
+        if (!g_defView || !g_listView ||
+            !SetWindowSubclass(g_defView, DefViewSubclassProc, 1, 0) ||
+            !SetWindowSubclass(g_listView, ListViewSubclassProc, 2, 0))
         {
             return;
         }

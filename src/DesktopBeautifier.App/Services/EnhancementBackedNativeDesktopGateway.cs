@@ -52,16 +52,7 @@ public sealed class EnhancementBackedNativeDesktopGateway : INativeDesktopGatewa
         }
 
         if (!_enhancementHost.IsActive ||
-            !_enhancementHost.ApplyVisibleAreas(
-            [
-                new DesktopFenceVisibleArea(
-                    "members",
-                    0,
-                    0,
-                    0,
-                    0,
-                    _hiddenIdentities.ToList())
-            ]))
+            !_enhancementHost.ApplyHiddenMembers(_hiddenIdentities))
         {
             _hiddenIdentities.Clear();
             _hiddenIdentities.UnionWith(previous);

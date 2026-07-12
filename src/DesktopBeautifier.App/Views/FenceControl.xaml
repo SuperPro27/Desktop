@@ -57,11 +57,8 @@
             SnapsToDevicePixels="True">
         <Border.Style>
             <Style TargetType="Border">
-                <Setter Property="Background" Value="{DynamicResource FenceBackgroundBrush}" />
+                <Setter Property="Background" Value="Transparent" />
                 <Style.Triggers>
-                    <DataTrigger Binding="{Binding VisualState.IsDropTargetHighlighted}" Value="True">
-                        <Setter Property="Background" Value="{DynamicResource FenceDropTargetBrush}" />
-                    </DataTrigger>
                     <DataTrigger Binding="{Binding VisualState.IsSnapHighlighted}" Value="True">
                         <Setter Property="BorderBrush" Value="{DynamicResource FenceSnapHintBrush}" />
                     </DataTrigger>
@@ -97,6 +94,23 @@
                 </Grid>
             </Border>
 
+            <Border Grid.Row="1"
+                    IsHitTestVisible="False">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="Background" Value="{DynamicResource FenceBackgroundBrush}" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding UseNativeMembers}" Value="True">
+                                <Setter Property="Background" Value="Transparent" />
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding VisualState.IsDropTargetHighlighted}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource FenceDropTargetBrush}" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+            </Border>
+
             <ScrollViewer Grid.Row="1"
                           Visibility="Visible"
                           IsHitTestVisible="True"
@@ -106,6 +120,18 @@
                           VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.Style>
+                        <Style TargetType="ItemsControl">
+                            <Setter Property="Opacity" Value="1" />
+                            <Setter Property="IsHitTestVisible" Value="True" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding UseNativeMembers}" Value="True">
+                                    <Setter Property="Opacity" Value="0" />
+                                    <Setter Property="IsHitTestVisible" Value="False" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ItemsControl.Style>
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <WrapPanel />

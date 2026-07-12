@@ -88,26 +88,6 @@ public sealed class ShellFenceDropMembershipService : IShellFenceDropMembershipS
 
             Reindex(config);
             _ = layoutEngine.ExpandFencesToFit(config, snapshot, desktopLayout);
-            var positions = layoutEngine.CreateLayout(config, snapshot, desktopLayout).Positions;
-            if (positions.Count > 0 && !gateway.TryPositionItems(positions))
-            {
-                error = gateway.LastError ?? "Explorer 拒绝应用分区成员位置。";
-                Restore(config, beforeLists, beforeOrders, beforeHeights);
-                return false;
-            }
-
-            if (!gateway.TrySetItemsVisible(identities, visible: false))
-            {
-                _ = gateway.TryPositionItems(identities.ToDictionary(
-                    identity => identity,
-                    identity => nativeItems[identity].Position,
-                    StringComparer.OrdinalIgnoreCase));
-                _ = gateway.TrySetItemsVisible(identities, visible: true);
-                error = gateway.LastError ?? "Explorer 拒绝隐藏已移交给分区的原生图标。";
-                Restore(config, beforeLists, beforeOrders, beforeHeights);
-                return false;
-            }
-
             return true;
         }
         catch (Exception ex)

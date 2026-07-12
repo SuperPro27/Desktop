@@ -1,16 +1,9 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Pipes;
 using System.Text;
 
 namespace DesktopBeautifier.Services;
-
-public sealed record DesktopFenceVisibleArea(
-    string FenceId,
-    int Left,
-    int Top,
-    int Right,
-    int Bottom,
-    IReadOnlyList<string> MemberIdentities);
 
 public interface IDesktopFenceEnhancementHost : IDisposable
 {
@@ -18,7 +11,8 @@ public interface IDesktopFenceEnhancementHost : IDisposable
     string? LastError { get; }
     bool Start(string mode);
     bool Heartbeat();
-    bool ApplyVisibleAreas(IReadOnlyList<DesktopFenceVisibleArea> areas);
+    bool ApplyHiddenMembers(IReadOnlyCollection<string> identities);
+    NativeFenceApplyResult ApplyMemberLayout(NativeFenceLayoutState state);
     void RestoreAllIcons();
     void Stop();
 }
@@ -28,6 +22,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
     private readonly string _hostPath;
     private readonly string _statePath;
     private readonly Func<IReadOnlyList<string>, bool> _run;
+    private readonly Func<string, string?> _send;
 
     public DesktopFenceEnhancementHost()
         : this(
@@ -48,6 +43,9 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
         _hostPath = hostPath;
         _statePath = statePath;
         _run = run ?? RunProcess;
+        _send = run is null
+            ? SendPipeCommand
+            : command => run(command.Split(' ', 2).ToList()) ? "ok" : null;
     }
 
     public bool IsActive { get; private set; }
@@ -57,7 +55,8 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
     {
         Stop();
         if (!string.Equals(mode, "experimental", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(mode, "on", StringComparison.OrdinalIgnoreCase))
+            !string.Equals(mode, "on", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(mode, "native-layout", StringComparison.OrdinalIgnoreCase))
         {
             LastError = null;
             return false;
@@ -87,7 +86,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
         return true;
     }
 
-    public bool ApplyVisibleAreas(IReadOnlyList<DesktopFenceVisibleArea> areas)
+    public bool ApplyHiddenMembers(IReadOnlyCollection<string> memberIdentities)
     {
         if (!IsActive)
         {
@@ -95,8 +94,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
             return false;
         }
 
-        var identities = areas
-            .SelectMany(area => area.MemberIdentities)
+        var identities = memberIdentities
             .Select(NativeDesktopIdentity.Normalize)
             .Where(identity => identity.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -128,6 +126,47 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
 
         LastError = null;
         return true;
+    }
+
+    public NativeFenceApplyResult ApplyMemberLayout(NativeFenceLayoutState state)
+    {
+        if (!IsActive)
+        {
+            return NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, "DesktopFenceTap 尚未启动。");
+        }
+
+        try
+        {
+            var directory = Path.GetDirectoryName(_statePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var layoutPath = _statePath + ".layout";
+            var temporaryPath = layoutPath + ".tmp";
+            File.WriteAllLines(temporaryPath, NativeFenceLayoutStateSerializer.Serialize(state), new UTF8Encoding(false));
+            File.Move(temporaryPath, layoutPath, overwrite: true);
+            var reply = _send($"layout {layoutPath}");
+            if (reply is null)
+            {
+                LastError = "DesktopFenceTap 未返回成员布局结果。";
+                return NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, LastError);
+            }
+
+            if (reply == "ok")
+            {
+                reply = $"ok {state.Generation} {state.Members.Count} {state.Members.Count} {state.Members.Count}";
+            }
+            var result = NativeFenceLayoutStateSerializer.ParseReply(reply, state);
+            LastError = result.Succeeded ? null : result.Error;
+            return result;
+        }
+        catch (Exception ex)
+        {
+            LastError = $"无法应用 DesktopFenceTap 成员布局：{ex.Message}";
+            return NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, LastError);
+        }
     }
 
     public void RestoreAllIcons()
@@ -195,6 +234,41 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
             return false;
         }
     }
+
+    private static string? SendPipeCommand(string command)
+    {
+        try
+        {
+            using var pipe = new NamedPipeClientStream(
+                ".",
+                "DesktopBeautifier.DesktopFenceTap",
+                PipeDirection.InOut,
+                PipeOptions.None);
+            pipe.Connect(1500);
+            pipe.ReadMode = PipeTransmissionMode.Message;
+            var request = Encoding.Unicode.GetBytes(command);
+            pipe.Write(request, 0, request.Length);
+            pipe.Flush();
+
+            var buffer = new byte[4096];
+            using var reply = new MemoryStream();
+            do
+            {
+                var read = pipe.Read(buffer, 0, buffer.Length);
+                if (read <= 0)
+                {
+                    break;
+                }
+                reply.Write(buffer, 0, read);
+            }
+            while (!pipe.IsMessageComplete);
+            return Encoding.Unicode.GetString(reply.ToArray());
+        }
+        catch
+        {
+            return null;
+        }
+    }
 }
 
 public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
@@ -212,11 +286,14 @@ public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhanceme
 
     public bool Heartbeat() => false;
 
-    public bool ApplyVisibleAreas(IReadOnlyList<DesktopFenceVisibleArea> areas)
+    public bool ApplyHiddenMembers(IReadOnlyCollection<string> identities)
     {
         LastError = "DesktopFenceTap 不可用。";
         return false;
     }
+
+    public NativeFenceApplyResult ApplyMemberLayout(NativeFenceLayoutState state) =>
+        NativeFenceApplyResult.Failure(state.Generation, state.Members.Count, "DesktopFenceTap 不可用。");
 
     public void RestoreAllIcons()
     {
