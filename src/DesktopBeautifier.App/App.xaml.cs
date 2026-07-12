@@ -60,12 +60,19 @@ public partial class App : System.Windows.Application
 
         WriteStartupTrace("Register recovery handlers");
         RegisterDesktopIconRecoveryHandlers();
+        EnsureDesktopIconCrashRecoveryStarted();
         WriteStartupTrace("Recover desktop icons if needed");
         _desktopIconSessionGuard.RecoverIfNeeded(() => _desktopIconVisibility.TrySetVisible(true));
 
         WriteStartupTrace("Load config");
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
+        if (config.HideNativeDesktopIcons)
+        {
+            config.HideNativeDesktopIcons = false;
+            await store.SaveAsync(config);
+        }
+        _desktopIconVisibility.TrySetVisible(true);
         FenceMenuTrace.Configure(config.EnableDiagnostics);
         WriteStartupTrace("Config loaded");
         var startupEnabled = _startupLaunch.IsEnabled();
@@ -75,24 +82,13 @@ public partial class App : System.Windows.Application
             await store.SaveAsync(config);
         }
 
-        WriteStartupTrace("Scan desktop");
-        var desktopScanner = DesktopScanner.CreateDefault();
-        var initialScan = await desktopScanner.ScanAsync();
-        var desktopItems = DesktopSyncService.CreateVirtualDesktopItems(config, initialScan.Items).ToList();
-        WriteStartupTrace($"Desktop scan completed count={desktopItems.Count}");
-
         WriteStartupTrace("Create MainWindow");
-        var viewModel = new MainViewModel(config, desktopItems);
-        var window = new MainWindow(viewModel, store, config, desktopScanner);
+        var viewModel = new MainViewModel(config, []);
+        var window = new MainWindow(viewModel, store, config);
         MainWindow = window;
-        if (config.HideNativeDesktopIcons)
-        {
-            WriteStartupTrace("Hide native desktop icons");
-            HideNativeDesktopIcons();
-        }
 
         WriteStartupTrace("Setup tray icon");
-        SetupTrayIcon(window, viewModel, config, desktopScanner);
+        SetupTrayIcon(window, viewModel, config);
         WriteStartupTrace("Start system effects");
         _systemEffectsController = new SystemEffectsController(config);
         _systemEffectsController.Start();
@@ -109,9 +105,7 @@ public partial class App : System.Windows.Application
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         WriteStartupTrace("Show MainWindow");
         window.Show();
-        window.StartShellContextMenuWarmup(desktopItems);
         window.StartFenceMenuWarmup();
-        window.StartSteamArtworkWarmup();
         WriteStartupTrace("MainWindow shown");
     }
 
@@ -133,7 +127,7 @@ public partial class App : System.Windows.Application
         base.OnExit(e);
     }
 
-    private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config, DesktopScanner desktopScanner)
+    private void SetupTrayIcon(MainWindow window, MainViewModel viewModel, AppConfig config)
     {
         var menu = new Forms.ContextMenuStrip();
         var version = typeof(App).Assembly.GetName().Version?.ToString() ?? "1.1.2.8";
@@ -168,58 +162,25 @@ public partial class App : System.Windows.Application
 
         menu.Items.Add("视觉设置", null, (_, _) => OpenSettings(SettingsWindowSection.Visual));
         menu.Items.Add("任务栏设置", null, (_, _) => OpenSettings(SettingsWindowSection.Taskbar));
+        var layoutModeItem = new Forms.ToolStripMenuItem("布局模式")
+        {
+            CheckOnClick = true,
+            Checked = window.IsLayoutMode
+        };
+        layoutModeItem.Click += (_, _) => Dispatcher.Invoke(() =>
+            window.SetLayoutMode(layoutModeItem.Checked));
+        menu.Items.Add(layoutModeItem);
         menu.Items.Add("新建分区", null, (_, _) =>
         {
             Dispatcher.Invoke(() =>
             {
+                layoutModeItem.Checked = true;
+                window.SetLayoutMode(true);
                 viewModel.AddFence();
                 window.RequestSave();
             });
         });
-        menu.Items.Add("恢复虚拟桌面默认", null, (_, _) =>
-        {
-            Dispatcher.Invoke(() =>
-            {
-                var result = window.ShowPrimaryMessageBox(
-                    "这会清空当前分区和虚拟桌面图标布局，并从真实桌面重新扫描图标。桌面文件不会被删除。是否继续？",
-                    "恢复虚拟桌面默认",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Warning,
-                    MessageBoxResult.No);
-                if (result != MessageBoxResult.Yes)
-                {
-                    return;
-                }
-
-                viewModel.ResetVirtualDesktopLayout(desktopScanner.Scan());
-                window.RequestSave();
-            });
-        });
         menu.Items.Add("退出", null, (_, _) => Dispatcher.Invoke(Shutdown));
-
-        var hideDesktopIconsItem = new Forms.ToolStripMenuItem("隐藏桌面图标")
-        {
-            CheckOnClick = true,
-            Checked = config.HideNativeDesktopIcons
-        };
-        hideDesktopIconsItem.Click += (_, _) =>
-        {
-            Dispatcher.Invoke(() =>
-            {
-                config.HideNativeDesktopIcons = hideDesktopIconsItem.Checked;
-                if (config.HideNativeDesktopIcons)
-                {
-                    HideNativeDesktopIcons();
-                }
-                else
-                {
-                    RestoreNativeDesktopIcons();
-                }
-
-                window.RequestSave();
-            });
-        };
-        menu.Items.Insert(Math.Max(0, menu.Items.Count - 1), hideDesktopIconsItem);
 
         var startWithWindowsItem = new Forms.ToolStripMenuItem("开机启动")
         {

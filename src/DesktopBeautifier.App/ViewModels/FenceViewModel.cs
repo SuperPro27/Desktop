@@ -358,7 +358,8 @@ public sealed class FenceViewModel : INotifyPropertyChanged
             Id = Guid.NewGuid().ToString("N"),
             Kind = Directory.Exists(path) ? "folder" : "file",
             Path = path,
-            DisplayName = DesktopItemNames.FromPath(path)
+            DisplayName = DesktopItemNames.FromPath(path),
+            ManualOrder = _config.Items.Count == 0 ? 0 : _config.Items.Max(candidate => candidate.ManualOrder) + 1
         };
 
         _config.Items.Add(item);
@@ -413,6 +414,10 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         }
 
         _config.Items.Insert(targetIndex, item);
+        for (var index = 0; index < _config.Items.Count; index++)
+        {
+            _config.Items[index].ManualOrder = index;
+        }
         Items.Clear();
         foreach (var configItem in _config.Items)
         {
@@ -424,33 +429,11 @@ public sealed class FenceViewModel : INotifyPropertyChanged
 
     private void ApplySort()
     {
-        if (SortMode == "manual")
-        {
-            return;
-        }
-
-        var sorted = SortMode switch
-        {
-            "type" => _config.Items
-                .OrderBy(item => item.Kind, StringComparer.OrdinalIgnoreCase)
-                .ThenBy(item => Path.GetExtension(item.Path), StringComparer.OrdinalIgnoreCase)
-                .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                .ToList(),
-            "modifiedTime" => _config.Items
-                .OrderByDescending(GetLastWriteTimeUtc)
-                .ThenBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                .ToList(),
-            _ => _config.Items
-                .OrderBy(item => item.DisplayName, StringComparer.CurrentCultureIgnoreCase)
-                .ToList()
-        };
-
-        _config.Items.Clear();
+        var sorted = FenceMemberLayoutEngine.OrderItems(_config).ToList();
         Items.Clear();
 
         foreach (var item in sorted)
         {
-            _config.Items.Add(item);
             Items.Add(item);
         }
     }

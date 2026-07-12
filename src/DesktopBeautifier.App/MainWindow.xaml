@@ -74,6 +74,8 @@
             Drop="OnDesktopSurfaceDrop">
         <ItemsControl Canvas.Left="0"
                       Canvas.Top="0"
+                      Visibility="Collapsed"
+                      IsHitTestVisible="False"
                       Width="{Binding ActualWidth, ElementName=DesktopSurface}"
                       Height="{Binding ActualHeight, ElementName=DesktopSurface}"
                       ItemsSource="{Binding DesktopItems}">
@@ -197,6 +199,7 @@
                             Background="{DynamicResource FenceHeaderBorderBrush}" />
                     <Button x:Name="DesktopShowIconsButton"
                             Style="{StaticResource FenceMenuButtonStyle}"
+                            Visibility="Collapsed"
                             Click="OnDesktopMenuShowIconsClick" />
                     <Button x:Name="DesktopStartWithWindowsButton"
                             Style="{StaticResource FenceMenuButtonStyle}"
@@ -227,9 +230,11 @@
                             Click="OnFenceMenuRenameClick" />
                     <Button Content="图标显示  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"
+                            Visibility="Collapsed"
                             MouseEnter="OnFenceMenuIconDisplayMouseEnter" />
                     <Button Content="视图模式  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"
+                            Visibility="Collapsed"
                             MouseEnter="OnFenceMenuViewModeMouseEnter" />
                     <Button Content="排序方式  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"

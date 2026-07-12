@@ -9,7 +9,7 @@ public sealed class LongTermFeatureConfigTests
     {
         var config = AppConfig.CreateDefault();
 
-        Assert.Equal(4, config.Version);
+        Assert.Equal(7, config.Version);
         Assert.NotNull(config.MonitorLayout);
         Assert.NotNull(config.SystemEffects);
         Assert.False(config.SystemEffects.Enabled);

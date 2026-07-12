@@ -13,8 +13,8 @@ public sealed class ConfigStoreTests
 
         var config = await store.LoadAsync();
 
-        Assert.Equal(4, config.Version);
-        Assert.True(config.HideNativeDesktopIcons);
+        Assert.Equal(7, config.Version);
+        Assert.False(config.HideNativeDesktopIcons);
         Assert.False(config.StartWithWindows);
         Assert.False(config.EnableDiagnostics);
         Assert.Single(config.Fences);
@@ -159,7 +159,7 @@ public sealed class ConfigStoreTests
         var persisted = await File.ReadAllTextAsync(path);
 
         Assert.Equal(AppConfigMigrator.CurrentVersion, config.Version);
-        Assert.Contains("\"version\": 4", persisted);
+        Assert.Contains("\"version\": 7", persisted);
         Assert.False(config.HideNativeDesktopIcons);
         Assert.Single(config.Fences[0].Items);
     }

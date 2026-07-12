@@ -98,7 +98,9 @@
             </Border>
 
             <ScrollViewer Grid.Row="1"
-                          Visibility="{Binding Collapsed, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
+                          Visibility="Visible"
+                          IsHitTestVisible="True"
+                          Background="Transparent"
                           Padding="7,7,5,5"
                           MouseLeftButtonDown="OnFenceContentMouseLeftButtonDown"
                           VerticalScrollBarVisibility="Auto"

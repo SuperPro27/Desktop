@@ -5,6 +5,26 @@ namespace DesktopBeautifier.Tests;
 public sealed class DesktopWindowLayerTests
 {
     [Fact]
+    public void SetTransparentInputStyle_TogglesTransparentFlag()
+    {
+        var transparentFlag = (nint)0x20;
+
+        var enabled = DesktopWindowLayer.SetTransparentInputStyle(0, true);
+        var disabled = DesktopWindowLayer.SetTransparentInputStyle(enabled, false);
+
+        Assert.Equal(transparentFlag, enabled & transparentFlag);
+        Assert.Equal(0, disabled & transparentFlag);
+    }
+
+
+    [Fact]
+    public void NativeWindow_RemainsEnabledSoHitTestingCanPassThroughToExplorer()
+    {
+        Assert.True(DesktopWindowLayer.ShouldEnableNativeWindow(inputTransparent: true));
+        Assert.True(DesktopWindowLayer.ShouldEnableNativeWindow(inputTransparent: false));
+    }
+
+    [Fact]
     public void ToDesktopLayerStyle_UsesVisiblePopupWindow()
     {
         var wsPopup = unchecked((nint)0x80000000);
@@ -78,7 +98,7 @@ public sealed class DesktopWindowLayerTests
     }
 
     [Fact]
-    public void ChooseDesktopHost_DoesNotEmbedIntoWorkerW()
+    public void ChooseDesktopHost_PrefersDrawableWorkerBehindExplorerIcons()
     {
         var windows = new[]
         {
@@ -86,13 +106,11 @@ public sealed class DesktopWindowLayerTests
             new DesktopHostCandidate(new IntPtr(2), "WorkerW", false, true)
         };
 
-        Assert.Equal(
-            IntPtr.Zero,
-            DesktopWindowLayer.ChooseDesktopHost(windows));
+        Assert.Equal(new IntPtr(2), DesktopWindowLayer.ChooseDesktopHost(windows));
     }
 
     [Fact]
-    public void ChooseDesktopHost_ReturnsZeroWhenOnlyShellViewHostsExist()
+    public void ChooseDesktopHost_UsesProgmanWhenItOwnsShellView()
     {
         var windows = new[]
         {
@@ -101,9 +119,7 @@ public sealed class DesktopWindowLayerTests
             new DesktopHostCandidate(new IntPtr(3), "SHELLDLL_DefView", true, false)
         };
 
-        Assert.Equal(
-            IntPtr.Zero,
-            DesktopWindowLayer.ChooseDesktopHost(windows));
+        Assert.Equal(new IntPtr(2), DesktopWindowLayer.ChooseDesktopHost(windows));
     }
 
     [Fact]
@@ -213,7 +229,7 @@ public sealed class DesktopWindowLayerTests
 
         var insertAfter = DesktopWindowLayer.ChooseDesktopLayerInsertAfter(self, candidates);
 
-        Assert.Equal(new IntPtr(4), insertAfter);
+        Assert.Equal(IntPtr.Zero, insertAfter);
     }
 
     [Fact]

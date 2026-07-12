@@ -31,6 +31,7 @@ public sealed class DesktopWindowLayer
     private const int SwpNoActivate = 0x0010;
     private const int SwpNoMove = 0x0002;
     private const int SwpNoSize = 0x0001;
+    private const int SwpNoZOrder = 0x0004;
     private const int SwpShowWindow = 0x0040;
     private const int SwpFrameChanged = 0x0020;
     private const int SwpNoOwnerZOrder = 0x0200;
@@ -38,7 +39,9 @@ public sealed class DesktopWindowLayer
     private const int SwShowNoActivate = 4;
     private const int WmSpawnWorkerW = 0x052C;
     private const int WmMouseActivate = 0x0021;
+    private const int WmNcHitTest = 0x0084;
     private const int MaNoActivate = 3;
+    private static readonly IntPtr HtTransparent = new(-1);
     private const int GaRoot = 2;
     private const int SmtoNormal = 0x0000;
     private static readonly nint WsChild = 0x40000000;
@@ -48,9 +51,12 @@ public sealed class DesktopWindowLayer
     private static readonly nint WsExTopmost = 0x00000008;
     private static readonly nint WsExToolWindow = 0x00000080;
     private static readonly nint WsExNoActivate = 0x08000000;
+    private static readonly nint WsExTransparent = 0x00000020;
 
     public string LastStatus { get; private set; } = "Desktop layer has not attached yet.";
     private bool _mouseActivateHookInstalled;
+    private bool _inputTransparent;
+    private Func<int, int, bool>? _interactiveHitTest;
 
     public bool AttachToDesktop(Window window, DesktopWindowBounds bounds)
     {
@@ -77,6 +83,102 @@ public sealed class DesktopWindowLayer
             ? $"Desktop layer attached: hwnd={FormatHwnd(hwnd)}, parent=top-level, rect={DescribeRect(hwnd)}, foreground={DescribeWindow(GetForegroundWindow())}."
             : $"Desktop layer attach failed: SetWindowPos failed, hwnd={FormatHwnd(hwnd)}.";
         return positioned;
+    }
+
+    public void SetInputTransparent(
+        Window window,
+        bool transparent,
+        Func<int, int, bool>? interactiveHitTest = null)
+    {
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        _inputTransparent = transparent;
+        _interactiveHitTest = interactiveHitTest;
+        var bounds = new DesktopWindowBounds(window.Left, window.Top, window.Width, window.Height);
+        _ = AttachToDesktop(window, bounds);
+
+        EnableWindow(hwnd, ShouldEnableNativeWindow(transparent));
+        var updated = SetTransparentInputStyle(
+            GetWindowLongPtr(hwnd, GwlExStyle),
+            transparent);
+        SetWindowLongPtr(hwnd, GwlExStyle, updated);
+        SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            0,
+            0,
+            0,
+            0,
+            SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder | SwpFrameChanged);
+    }
+
+    public static nint SetTransparentInputStyle(nint style, bool transparent)
+    {
+        return transparent ? style | WsExTransparent : style & ~WsExTransparent;
+    }
+
+    public void SetInteractiveRegionActive(Window window, bool active)
+    {
+        if (!_inputTransparent)
+        {
+            return;
+        }
+
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (hwnd == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var current = GetWindowLongPtr(hwnd, GwlExStyle);
+        var updated = SetTransparentInputStyle(current, transparent: !active);
+        if (updated == current)
+        {
+            return;
+        }
+
+        SetWindowLongPtr(hwnd, GwlExStyle, updated);
+        SetWindowPos(
+            hwnd,
+            IntPtr.Zero,
+            0,
+            0,
+            0,
+            0,
+            SwpNoMove | SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpNoOwnerZOrder | SwpFrameChanged);
+    }
+
+    public static bool ShouldEnableNativeWindow(bool inputTransparent)
+    {
+        // 保持窗口启用，普通模式由 WM_NCHITTEST 的 HTTRANSPARENT 将内容区交还 Explorer。
+        // 禁用顶层窗口会吞掉从分区内部开始的第二次图标拖拽。
+        return true;
+    }
+
+    public static bool IsDesktopSurfacePoint(int x, int y)
+    {
+        var window = WindowFromPoint(new NativePoint(x, y));
+        while (window != IntPtr.Zero)
+        {
+            var className = GetWindowClassName(window);
+            if (className is "SysListView32" or "SHELLDLL_DefView" or "WorkerW" or "Progman")
+            {
+                return true;
+            }
+
+            if (GetProcessId(window) == Environment.ProcessId)
+            {
+                return true;
+            }
+
+            window = GetParent(window);
+        }
+
+        return false;
     }
 
     public bool ReattachIfNeeded(Window window, DesktopWindowBounds bounds)
@@ -166,7 +268,27 @@ public sealed class DesktopWindowLayer
 
     public static IntPtr ChooseDesktopHost(IEnumerable<DesktopHostCandidate> candidates)
     {
-        return IntPtr.Zero;
+        var materialized = candidates.ToList();
+        var drawableHost = materialized
+            .Where(candidate =>
+                candidate.Hwnd != IntPtr.Zero &&
+                candidate.ClassName == "WorkerW" &&
+                !candidate.HasShellView &&
+                candidate.IsDrawableWorker)
+            .Select(candidate => candidate.Hwnd)
+            .FirstOrDefault();
+        if (drawableHost != IntPtr.Zero)
+        {
+            return drawableHost;
+        }
+
+        return materialized
+            .Where(candidate =>
+                candidate.Hwnd != IntPtr.Zero &&
+                candidate.ClassName is "WorkerW" or "Progman" &&
+                candidate.HasShellView)
+            .Select(candidate => candidate.Hwnd)
+            .FirstOrDefault();
     }
 
     public static DesktopChildPlacement GetChildWindowPlacement(int width, int height)
@@ -225,14 +347,7 @@ public sealed class DesktopWindowLayer
             return bottommostApplicationWindow;
         }
 
-        var topmostTaskbarWindow = materialized
-            .Where(candidate => candidate.IsVisible && TaskbarWindowFinder.IsTaskbarClassName(candidate.ClassName))
-            .Select(candidate => candidate.Hwnd)
-            .FirstOrDefault();
-
-        return topmostTaskbarWindow == IntPtr.Zero
-            ? HwndTop
-            : topmostTaskbarWindow;
+        return HwndTop;
     }
 
     public static bool NeedsDesktopLayerZOrderRepair(
@@ -328,9 +443,12 @@ public sealed class DesktopWindowLayer
             ShowWindow(hwnd, SwShowNoActivate);
         }
 
+        var insertAfter = parent == IntPtr.Zero
+            ? GetDesktopLayerInsertAfter(hwnd)
+            : HwndTop;
         return SetWindowPos(
             hwnd,
-            parent == IntPtr.Zero ? GetDesktopLayerInsertAfter(hwnd) : HwndTop,
+            insertAfter,
             placement.X,
             placement.Y,
             placement.Width,
@@ -450,13 +568,25 @@ public sealed class DesktopWindowLayer
         _mouseActivateHookInstalled = true;
     }
 
-    private static IntPtr NoActivateWindowProc(
+    private IntPtr NoActivateWindowProc(
         IntPtr hwnd,
         int message,
         IntPtr wParam,
         IntPtr lParam,
         ref bool handled)
     {
+        if (message == WmNcHitTest && _inputTransparent)
+        {
+            var packedPoint = lParam.ToInt64();
+            var x = unchecked((short)(packedPoint & 0xFFFF));
+            var y = unchecked((short)((packedPoint >> 16) & 0xFFFF));
+            if (_interactiveHitTest?.Invoke(x, y) != true)
+            {
+                handled = true;
+                return HtTransparent;
+            }
+        }
+
         if (message != WmMouseActivate)
         {
             return IntPtr.Zero;
@@ -482,6 +612,12 @@ public sealed class DesktopWindowLayer
             if (shellView != IntPtr.Zero)
             {
                 yield return new DesktopHostCandidate(shellView, "SHELLDLL_DefView", true, false);
+            }
+
+            var childWorker = IntPtr.Zero;
+            while ((childWorker = FindWindowEx(progman, childWorker, "WorkerW", null)) != IntPtr.Zero)
+            {
+                yield return CreateDesktopHostCandidate(childWorker, "WorkerW");
             }
         }
 
@@ -517,7 +653,7 @@ public sealed class DesktopWindowLayer
     private static bool IsUsableDesktopHost(IntPtr hwnd)
     {
         var className = GetWindowClassName(hwnd);
-        return className == "WorkerW" && IsWindowVisible(hwnd) && !HasShellView(hwnd);
+        return className is "WorkerW" or "Progman" && IsWindowVisible(hwnd);
     }
 
     private static void RefreshWorkerWindows()
@@ -621,6 +757,16 @@ public sealed class DesktopWindowLayer
     [DllImport("user32.dll")]
     private static extern IntPtr GetAncestor(IntPtr hwnd, int flags);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct NativePoint(int x, int y)
+    {
+        public readonly int X = x;
+        public readonly int Y = y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(NativePoint point);
+
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
 
@@ -645,6 +791,9 @@ public sealed class DesktopWindowLayer
         int cx,
         int cy,
         int uFlags);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool EnableWindow(IntPtr hwnd, bool enable);
 
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hwnd);

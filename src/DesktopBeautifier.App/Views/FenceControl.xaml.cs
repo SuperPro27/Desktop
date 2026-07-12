@@ -185,7 +185,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         {
             if (fence.MoveItemBefore(sourceItemId, null))
             {
-                (Window.GetWindow(this) as MainWindow)?.RequestSave();
+                (Window.GetWindow(this) as MainWindow)?.NotifyFenceMembershipChanged();
             }
 
             e.Effects = System.Windows.DragDropEffects.Move;
@@ -209,7 +209,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
         var isMoveDrag = isInternalDrag;
         MoveFromSourceFenceIfNeeded(e, fence);
-        (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        (Window.GetWindow(this) as MainWindow)?.NotifyFenceMembershipChanged();
         e.Effects = isMoveDrag ? System.Windows.DragDropEffects.Move : System.Windows.DragDropEffects.Copy;
         e.Handled = true;
     }
@@ -232,7 +232,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         {
             _suppressNextClick = true;
             _dragItem = null;
-            _launcher.Open(item.Path);
+            _launcher.Open(string.IsNullOrWhiteSpace(item.Path) ? item.ShellIdentity ?? string.Empty : item.Path);
             e.Handled = true;
             return;
         }
@@ -329,7 +329,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         SelectItem(item);
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        owner.ShowFastItemMenu(item, screenPoint);
+        owner.ShowNativeItemMenu(item, screenPoint);
     }
 
     private void OnFenceDragOver(object sender, System.Windows.DragEventArgs e)
@@ -404,7 +404,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             fence.VisualState.Clear();
             if (fence.MoveItemBefore(sourceItemId, targetItem.Id))
             {
-                (Window.GetWindow(this) as MainWindow)?.RequestSave();
+                (Window.GetWindow(this) as MainWindow)?.NotifyFenceMembershipChanged();
             }
 
             e.Effects = System.Windows.DragDropEffects.Move;
@@ -492,8 +492,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
-        mainViewModel.RemoveFence(fence);
-        window.RequestSave();
+        window.RemoveFence(fence);
     }
 
     private void MoveFromSourceFenceIfNeeded(System.Windows.DragEventArgs e, FenceViewModel targetFence)

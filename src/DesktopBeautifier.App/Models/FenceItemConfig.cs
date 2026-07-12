@@ -19,6 +19,10 @@ public sealed class FenceItemConfig : INotifyPropertyChanged
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Kind { get; set; } = "file";
+    public string? ShellIdentity { get; set; }
+    public int ManualOrder { get; set; }
+    public int? LastUnfencedX { get; set; }
+    public int? LastUnfencedY { get; set; }
     [JsonIgnore]
     public string MonitorId { get; set; } = "primary";
     [JsonIgnore]

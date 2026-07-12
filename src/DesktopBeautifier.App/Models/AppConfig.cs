@@ -2,13 +2,14 @@ namespace DesktopBeautifier.Models;
 
 public sealed class AppConfig
 {
-    public int Version { get; set; } = 4;
+    public int Version { get; set; } = 7;
     public ThemeConfig Theme { get; set; } = new();
     public MonitorLayoutConfig MonitorLayout { get; set; } = new();
     public SystemEffectsConfig SystemEffects { get; set; } = new();
-    public bool HideNativeDesktopIcons { get; set; } = true;
+    public bool HideNativeDesktopIcons { get; set; }
     public bool StartWithWindows { get; set; }
     public bool EnableDiagnostics { get; set; }
+    public string NativeFenceEnhancementMode { get; set; } = "on";
     public List<FenceConfig> Fences { get; set; } = [];
     public List<DesktopItemLayoutConfig> DesktopItemLayouts { get; set; } = [];
     public List<WidgetConfig> Widgets { get; set; } = [];

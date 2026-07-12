@@ -348,6 +348,10 @@ public sealed class FenceViewModelTests
 
         Assert.Equal("name", config.SortMode);
         Assert.Equal("a.txt", vm.Items[0].DisplayName);
-        Assert.Equal("a.txt", config.Items[0].DisplayName);
+        Assert.Equal("b.txt", config.Items[0].DisplayName);
+
+        vm.SetSortMode("manual");
+
+        Assert.Equal("b.txt", vm.Items[0].DisplayName);
     }
 }

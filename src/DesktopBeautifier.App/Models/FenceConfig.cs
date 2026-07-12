@@ -14,5 +14,6 @@ public sealed class FenceConfig
     public string IconSize { get; set; } = "medium";
     public bool ShowLabels { get; set; } = true;
     public string SortMode { get; set; } = "manual";
+    public int ScrollOffsetRows { get; set; }
     public List<FenceItemConfig> Items { get; set; } = [];
 }

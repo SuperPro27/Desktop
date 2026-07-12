@@ -67,6 +67,24 @@ public sealed class MainViewModel
         Fences.Remove(fence);
     }
 
+    public void RefreshFenceItemsFromConfig()
+    {
+        foreach (var fence in Fences)
+        {
+            var config = _config.Fences.FirstOrDefault(candidate => candidate.Id == fence.Id);
+            if (config is null)
+            {
+                continue;
+            }
+
+            fence.Items.Clear();
+            foreach (var item in FenceMemberLayoutEngine.OrderItems(config))
+            {
+                fence.Items.Add(item);
+            }
+        }
+    }
+
     public void SelectItem(FenceItemConfig item)
     {
         ClearSelection();

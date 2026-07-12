@@ -1,0 +1,232 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+
+namespace DesktopBeautifier.Services;
+
+public sealed record DesktopFenceVisibleArea(
+    string FenceId,
+    int Left,
+    int Top,
+    int Right,
+    int Bottom,
+    IReadOnlyList<string> MemberIdentities);
+
+public interface IDesktopFenceEnhancementHost : IDisposable
+{
+    bool IsActive { get; }
+    string? LastError { get; }
+    bool Start(string mode);
+    bool Heartbeat();
+    bool ApplyVisibleAreas(IReadOnlyList<DesktopFenceVisibleArea> areas);
+    void RestoreAllIcons();
+    void Stop();
+}
+
+public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
+{
+    private readonly string _hostPath;
+    private readonly string _statePath;
+    private readonly Func<IReadOnlyList<string>, bool> _run;
+
+    public DesktopFenceEnhancementHost()
+        : this(
+            Path.Combine(AppContext.BaseDirectory, "native", "DesktopFenceTapHost.exe"),
+            Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "DesktopBeautifier",
+                "native-fence-members.txt"),
+            null)
+    {
+    }
+
+    public DesktopFenceEnhancementHost(
+        string hostPath,
+        string statePath,
+        Func<IReadOnlyList<string>, bool>? run)
+    {
+        _hostPath = hostPath;
+        _statePath = statePath;
+        _run = run ?? RunProcess;
+    }
+
+    public bool IsActive { get; private set; }
+    public string? LastError { get; private set; }
+
+    public bool Start(string mode)
+    {
+        Stop();
+        if (!string.Equals(mode, "experimental", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(mode, "on", StringComparison.OrdinalIgnoreCase))
+        {
+            LastError = null;
+            return false;
+        }
+
+        if (!_run(["status"]) || !_run(["watchpid", Environment.ProcessId.ToString()]))
+        {
+            LastError = "DesktopFenceTap 无法连接 Explorer 桌面线程。";
+            return false;
+        }
+
+        IsActive = true;
+        LastError = null;
+        return true;
+    }
+
+    public bool Heartbeat()
+    {
+        if (!IsActive || !_run(["status"]))
+        {
+            LastError = "DesktopFenceTap 心跳失败，已恢复普通 Explorer 桌面。";
+            RestoreAllIcons();
+            return false;
+        }
+
+        LastError = null;
+        return true;
+    }
+
+    public bool ApplyVisibleAreas(IReadOnlyList<DesktopFenceVisibleArea> areas)
+    {
+        if (!IsActive)
+        {
+            LastError = "DesktopFenceTap 尚未启动。";
+            return false;
+        }
+
+        var identities = areas
+            .SelectMany(area => area.MemberIdentities)
+            .Select(NativeDesktopIdentity.Normalize)
+            .Where(identity => identity.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(identity => identity, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        try
+        {
+            var directory = Path.GetDirectoryName(_statePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var temporaryPath = _statePath + ".tmp";
+            File.WriteAllLines(temporaryPath, identities, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(temporaryPath, _statePath, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            LastError = $"无法写入 DesktopFenceTap 成员状态：{ex.Message}";
+            return false;
+        }
+
+        if (!_run(["apply", _statePath]))
+        {
+            LastError = "DesktopFenceTap 拒绝应用成员显隐集合。";
+            return false;
+        }
+
+        LastError = null;
+        return true;
+    }
+
+    public void RestoreAllIcons()
+    {
+        if (IsActive)
+        {
+            _ = _run(["restore"]);
+        }
+    }
+
+    public void Stop()
+    {
+        if (IsActive)
+        {
+            _ = _run(["restore"]);
+            _ = _run(["stop"]);
+        }
+        IsActive = false;
+    }
+
+    public void Dispose()
+    {
+        Stop();
+    }
+
+    private bool RunProcess(IReadOnlyList<string> arguments)
+    {
+        if (!File.Exists(_hostPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = _hostPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+            foreach (var argument in arguments)
+            {
+                startInfo.ArgumentList.Add(argument);
+            }
+
+            using var process = Process.Start(startInfo);
+            if (process is null || !process.WaitForExit(7000))
+            {
+                try
+                {
+                    process?.Kill(entireProcessTree: true);
+                }
+                catch
+                {
+                }
+                return false;
+            }
+
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+}
+
+public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
+{
+    public bool IsActive => false;
+    public string? LastError { get; private set; }
+
+    public bool Start(string mode)
+    {
+        LastError = string.Equals(mode, "off", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : "DesktopFenceTap 不可用，保持普通 Explorer 桌面。";
+        return false;
+    }
+
+    public bool Heartbeat() => false;
+
+    public bool ApplyVisibleAreas(IReadOnlyList<DesktopFenceVisibleArea> areas)
+    {
+        LastError = "DesktopFenceTap 不可用。";
+        return false;
+    }
+
+    public void RestoreAllIcons()
+    {
+    }
+
+    public void Stop()
+    {
+    }
+
+    public void Dispose()
+    {
+    }
+}

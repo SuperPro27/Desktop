@@ -6,7 +6,7 @@ namespace DesktopBeautifier.Tests;
 public sealed class AppConfigMigratorTests
 {
     [Fact]
-    public void Migrate_WhenVersionOne_EnablesDesktopTakeoverDefaultsAndClearsLegacyDefaultItems()
+    public void Migrate_WhenVersionOne_ClearsLegacyItemsAndLeavesNativeIconsVisible()
     {
         var config = AppConfig.CreateDefault();
         config.Version = 1;
@@ -23,7 +23,7 @@ public sealed class AppConfigMigratorTests
 
         Assert.True(changed);
         Assert.Equal(AppConfigMigrator.CurrentVersion, config.Version);
-        Assert.True(config.HideNativeDesktopIcons);
+        Assert.False(config.HideNativeDesktopIcons);
         Assert.Empty(config.Fences[0].Items);
     }
 
@@ -83,13 +83,33 @@ public sealed class AppConfigMigratorTests
         var changed = AppConfigMigrator.Migrate(config);
 
         Assert.True(changed);
-        Assert.Equal(4, config.Version);
+        Assert.Equal(AppConfigMigrator.CurrentVersion, config.Version);
         Assert.Empty(config.MonitorLayout.WorkAreas);
         Assert.Equal(125, config.Fences[0].X);
         Assert.Equal(80, config.Fences[0].Y);
         Assert.Equal(360, config.Fences[0].Width);
         Assert.Equal(240, config.Fences[0].Height);
         Assert.Equal(@"\\.\DISPLAY2", config.Fences[0].MonitorId);
+    }
+
+    [Fact]
+    public void Migrate_WhenVersionFour_AddsShellIdentityAndShowsNativeIcons()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Version = 4;
+        config.HideNativeDesktopIcons = true;
+        config.Fences[0].Items.Add(new FenceItemConfig
+        {
+            Path = @"C:\Desktop\kept.txt",
+            DisplayName = "kept.txt"
+        });
+
+        var changed = AppConfigMigrator.Migrate(config);
+
+        Assert.True(changed);
+        Assert.Equal(7, config.Version);
+        Assert.False(config.HideNativeDesktopIcons);
+        Assert.Equal(@"C:\Desktop\kept.txt", config.Fences[0].Items[0].ShellIdentity);
     }
 
     [Fact]

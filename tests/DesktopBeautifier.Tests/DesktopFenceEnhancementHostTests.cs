@@ -1,0 +1,64 @@
+using DesktopBeautifier.Services;
+
+namespace DesktopBeautifier.Tests;
+
+public sealed class DesktopFenceEnhancementHostTests
+{
+    [Fact]
+    public void OffMode_DoesNotActivateOrReportFailure()
+    {
+        using var host = new FailSoftDesktopFenceEnhancementHost();
+
+        Assert.False(host.Start("off"));
+        Assert.False(host.IsActive);
+        Assert.Null(host.LastError);
+    }
+
+    [Fact]
+    public void ExperimentalModeWithoutValidatedNativeHost_FailsSoft()
+    {
+        using var host = new FailSoftDesktopFenceEnhancementHost();
+
+        Assert.False(host.Start("experimental"));
+        Assert.False(host.IsActive);
+        Assert.NotNull(host.LastError);
+        host.RestoreAllIcons();
+        Assert.False(host.IsActive);
+    }
+
+    [Fact]
+    public void ActiveHost_WritesStableIdentitiesAndRestores()
+    {
+        var commands = new List<IReadOnlyList<string>>();
+        var statePath = Path.Combine(Path.GetTempPath(), $"fence-members-{Guid.NewGuid():N}.txt");
+        try
+        {
+            using var host = new DesktopFenceEnhancementHost(
+                "fake-host.exe",
+                statePath,
+                arguments =>
+                {
+                    commands.Add(arguments.ToList());
+                    return true;
+                });
+
+            Assert.True(host.Start("on"));
+            Assert.True(host.ApplyVisibleAreas(
+            [
+                new DesktopFenceVisibleArea("one", 0, 0, 0, 0, [@"C:\Desktop\b.txt", @"C:\Desktop\a.txt"])
+            ]));
+            Assert.Equal(
+                [@"C:\Desktop\a.txt", @"C:\Desktop\b.txt"],
+                File.ReadAllLines(statePath),
+                StringComparer.OrdinalIgnoreCase);
+
+            host.RestoreAllIcons();
+            Assert.Contains(commands, command => command.SequenceEqual(["restore"]));
+        }
+        finally
+        {
+            File.Delete(statePath);
+            File.Delete(statePath + ".tmp");
+        }
+    }
+}

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace DesktopBeautifier.Services;
 
@@ -90,6 +91,7 @@ public sealed class DesktopIconCrashRecoveryRunner
     public void Run(DesktopIconCrashRecoveryCommand command)
     {
         WaitForOwnerExit(command.OwnerProcessId);
+        DesktopViewRefreshService.TryRefresh();
         var guard = new DesktopIconSessionGuard(command.StatePath);
         if (!guard.HasOpenSession)
         {
@@ -114,4 +116,34 @@ public sealed class DesktopIconCrashRecoveryRunner
         {
         }
     }
+}
+
+public static class DesktopViewRefreshService
+{
+    private const uint ShcneUpdateDir = 0x00001000;
+    private const uint ShcnfPathW = 0x0005;
+
+    public static bool TryRefresh()
+    {
+        try
+        {
+            foreach (var path in new[]
+            {
+                Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory)
+            }.Where(path => !string.IsNullOrWhiteSpace(path)).Distinct(StringComparer.OrdinalIgnoreCase))
+            {
+                SHChangeNotify(ShcneUpdateDir, ShcnfPathW, path, IntPtr.Zero);
+            }
+
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern void SHChangeNotify(uint eventId, uint flags, string item1, IntPtr item2);
 }

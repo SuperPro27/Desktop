@@ -30,11 +30,28 @@
           ExcludeFromSingleFile="true"
           CopyToOutputDirectory="PreserveNewest"
           CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\native\DesktopFenceTap\bin\x64\DesktopFenceTap.dll"
+          Link="native\DesktopFenceTap.dll"
+          TargetPath="native\DesktopFenceTap.dll"
+          ExcludeFromSingleFile="true"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\native\DesktopFenceTap\bin\x64\DesktopFenceTapHost.exe"
+          Link="native\DesktopFenceTapHost.exe"
+          TargetPath="native\DesktopFenceTapHost.exe"
+          ExcludeFromSingleFile="true"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <Target Name="BuildTaskbarTapNative" BeforeTargets="BeforeBuild"
           Condition="'$(OS)' == 'Windows_NT' And Exists('..\..\native\TaskbarTap\build.ps1')">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;..\..\native\TaskbarTap\build.ps1&quot;" />
+  </Target>
+
+  <Target Name="BuildDesktopFenceTapNative" BeforeTargets="BeforeBuild"
+          Condition="'$(OS)' == 'Windows_NT' And Exists('..\..\native\DesktopFenceTap\build.ps1')">
+    <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;..\..\native\DesktopFenceTap\build.ps1&quot;" />
   </Target>
 
 </Project>
