@@ -26,10 +26,17 @@
 开始任何代码或文档修改前，先读本文件，再按本次任务涉及的模块读取对应细则：
 
 - 技术选型、分层架构、长期边界：`docs/architecture/engineering-guidelines.md`
+- 正式模块清单、主规范归属、成熟度与缺口：`docs/architecture/module-catalog.md`
 - WPF、XAML、ViewModel、code-behind 边界：`docs/modules/wpf-ui.md`
 - Win32、Explorer、Hook、TaskbarTap、C++ host：`docs/modules/native-windows.md`
 - 配置 schema、迁移、备份、兼容策略：`docs/modules/configuration.md`
+- 桌面扫描、松散项目、Explorer 接管、原生图标与桌面窗口层：`docs/modules/desktop-workspace.md`
+- 分区容器、成员关系、拖拽缩放、输入命中与 Native 边界：`docs/modules/desktop-fences.md`
+- Shell identity、项目命令、右键菜单、剪贴板、拖放与图标封面：`docs/modules/shell-item-interactions.md`
+- 任务栏动态状态、外观应用、TaskbarTap 降级与恢复：`docs/modules/taskbar-effects.md`
+- 显示器身份、工作区、DPI、坐标转换与稳定拓扑：`docs/modules/display-topology.md`
 - 测试、版本号、发布、仓库卫生：`docs/process/release-and-verification.md`
+- GitHub Actions、Release、tag 与远端安装包：`docs/process/github-release.md`
 - 文档语言、编码、注释、乱码检查：`docs/process/documentation.md`
 
 涉及多个模块时，必须同时读取对应细则，并按更严格的规则执行。如果细则缺失，按本文件原则保守处理，并在交付说明中指出需要补充的文档。

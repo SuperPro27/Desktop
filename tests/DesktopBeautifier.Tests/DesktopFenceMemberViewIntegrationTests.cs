@@ -5,7 +5,7 @@ namespace DesktopBeautifier.Tests;
 public sealed class DesktopFenceMemberViewIntegrationTests
 {
     [Fact]
-    public void IncrementalApplyAndRefresh_ParkMembersOutsideVisibleDesktop()
+    public void IncrementalApplyAndRefresh_RemovesMembersFromTheExplorerView()
     {
         if (Environment.GetEnvironmentVariable("DESKTOP_BEAUTIFIER_MEMBER_VIEW_INTEGRATION") != "1")
         {
@@ -24,47 +24,42 @@ public sealed class DesktopFenceMemberViewIntegrationTests
         try
         {
             Assert.True(WaitUntil(() => ContainsIdentity(gateway, firstPath) && ContainsIdentity(gateway, secondPath)));
-            Assert.True(TryGetPosition(gateway, firstPath, out var initialFirstPosition));
-            Assert.True(TryGetPosition(gateway, secondPath, out var initialSecondPosition));
             var initialViewCount = GetDesktopListViewItemCount();
             Assert.True(initialViewCount > 1);
+
             using var host = new DesktopFenceEnhancementHost(hostPath, statePath, null);
             Assert.True(host.Start("shell-proxy"), host.LastError);
 
             var first = host.ApplyMembers(new DesktopFenceMemberViewState(1, [firstPath]));
             Assert.True(first.Succeeded, first.Error);
-            Assert.True(WaitUntil(() => IsParked(gateway, firstPath, initialFirstPosition)));
-            Assert.Equal(initialViewCount, GetDesktopListViewItemCount());
+            Assert.True(WaitUntil(() => !ContainsIdentity(gateway, firstPath)));
+            Assert.Equal(initialViewCount - 1, GetDesktopListViewItemCount());
             Assert.True(File.Exists(firstPath));
 
             var incremental = host.ApplyMembers(new DesktopFenceMemberViewState(2, [firstPath, secondPath]));
             Assert.True(incremental.Succeeded, incremental.Error);
-            Assert.True(
-                WaitUntil(() =>
-                    IsParked(gateway, firstPath, initialFirstPosition) &&
-                    IsParked(gateway, secondPath, initialSecondPosition)),
-                "增量加入后成员未停放到可见桌面之外。");
-            Assert.Equal(initialViewCount, GetDesktopListViewItemCount());
+            Assert.True(WaitUntil(() =>
+                !ContainsIdentity(gateway, firstPath) &&
+                !ContainsIdentity(gateway, secondPath)));
+            Assert.Equal(initialViewCount - 2, GetDesktopListViewItemCount());
             Assert.True(File.Exists(firstPath));
             Assert.True(File.Exists(secondPath));
 
-            Assert.True(DesktopViewRefreshService.TryRefresh());
-            Thread.Sleep(300);
-            var reconciled = host.Reconcile();
-            Assert.True(reconciled.Succeeded, reconciled.Error);
-            Assert.True(
-                WaitUntil(() =>
-                    IsParked(gateway, firstPath, initialFirstPosition) &&
-                    IsParked(gateway, secondPath, initialSecondPosition)),
-                "刷新后成员未回到不可见停放区。");
-            Assert.Equal(initialViewCount, GetDesktopListViewItemCount());
+            for (var refresh = 0; refresh < 100; refresh++)
+            {
+                Assert.True(DesktopViewRefreshService.TryRefresh());
+                Assert.True(WaitUntil(() =>
+                    !ContainsIdentity(gateway, firstPath) &&
+                    !ContainsIdentity(gateway, secondPath)));
+                Assert.False(ContainsIdentity(gateway, firstPath));
+                Assert.False(ContainsIdentity(gateway, secondPath));
+            }
+            Assert.Equal(initialViewCount - 2, GetDesktopListViewItemCount());
 
             host.RestoreAll();
             Assert.True(WaitUntil(() =>
-                TryGetPosition(gateway, firstPath, out var firstPosition) &&
-                TryGetPosition(gateway, secondPath, out var secondPosition) &&
-                !IsFarFrom(firstPosition, initialFirstPosition) &&
-                !IsFarFrom(secondPosition, initialSecondPosition)));
+                TryGetPosition(gateway, firstPath, out _) &&
+                TryGetPosition(gateway, secondPath, out _)));
             Assert.True(ContainsIdentity(gateway, firstPath));
             Assert.True(ContainsIdentity(gateway, secondPath));
         }
@@ -101,19 +96,6 @@ public sealed class DesktopFenceMemberViewIntegrationTests
         return true;
     }
 
-    private static bool IsParked(
-        NativeDesktopGateway gateway,
-        string identity,
-        NativeDesktopPoint initialPosition) =>
-        TryGetPosition(gateway, identity, out var position) &&
-        IsFarFrom(position, initialPosition);
-
-    private static bool IsFarFrom(
-        NativeDesktopPoint position,
-        NativeDesktopPoint initialPosition) =>
-        Math.Abs(position.X - initialPosition.X) > 4000 ||
-        Math.Abs(position.Y - initialPosition.Y) > 4000;
-
     private static int GetDesktopListViewItemCount()
     {
         var defView = FindDesktopDefView();
@@ -144,7 +126,7 @@ public sealed class DesktopFenceMemberViewIntegrationTests
         do
         {
             if (predicate()) return true;
-            Thread.Sleep(50);
+            Thread.Sleep(20);
         }
         while (Environment.TickCount64 < deadline);
         return false;

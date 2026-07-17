@@ -23,8 +23,11 @@ public partial class MainWindow : Window
     private readonly ConfigStore _store;
     private readonly AppConfig _config;
     private readonly DebouncedAction _saveDebounced;
+    private ConfigSaveReason _pendingSaveReason = ConfigSaveReason.Automatic;
+    private long? _pendingSaveExpectedRevision;
     private readonly DesktopFolderWatcher _desktopFolderWatcher;
     private readonly DesktopWindowLayer _desktopWindowLayer = new();
+    private readonly PrimaryDialogPresenter _primaryDialogPresenter;
     private readonly INativeDesktopGateway _nativeDesktopGateway;
     private readonly IFenceMemberLayoutEngine _fenceMemberLayoutEngine = new FenceMemberLayoutEngine();
     private readonly IFenceMembershipController _fenceMembershipController = new NativeFenceMembershipController();
@@ -34,6 +37,10 @@ public partial class MainWindow : Window
     private readonly IShellFenceDropMembershipService _shellFenceDropMembershipService = new ShellFenceDropMembershipService();
     private readonly IFenceMemberReleaseService _fenceMemberReleaseService = new FenceMemberReleaseService();
     private readonly MonitorLayoutService _monitorLayoutService = new();
+    private readonly MonitorTopologyStabilityGate _monitorTopologyStabilityGate = new();
+    private readonly FenceLayoutInteractionCoordinator _fenceLayoutInteraction = new();
+    private readonly DesktopFenceRuntimeCoordinator _nativeFenceRuntime = new();
+    private readonly ColdStartAcceptanceRecorder _coldStartAcceptanceRecorder = ColdStartAcceptanceRecorder.CreateDefault();
     private readonly DispatcherTimer? _desktopLayerMaintenanceTimer;
     private readonly DispatcherTimer _showDesktopRecoveryTimer;
     private readonly FileLauncher _launcher = new();
@@ -72,14 +79,18 @@ public partial class MainWindow : Window
         new(StringComparer.OrdinalIgnoreCase);
     private System.DateTime _lastIconDragOverTrigger = System.DateTime.MinValue;
     private System.DateTime _lastNativeFencePreview = System.DateTime.MinValue;
+    private System.DateTime _lastDesktopCompactionWarning = System.DateTime.MinValue;
     private volatile bool _hasSelectedItem;
     private volatile bool _isFenceMenuVisible;
     private volatile bool _isDesktopMenuVisible;
     private IReadOnlyList<NativeFenceMemberPlacement> _nativeMemberPlacements = [];
     private long _nativeFenceLayoutGeneration;
-    private readonly NativeFenceCircuitBreaker _nativeFenceCircuitBreaker = new();
+    private int _nativeConnectionInFlight;
+    private string? _lastAppliedMonitorTopologyFingerprint;
+    private DesktopFenceRuntimeState? _lastLoggedNativeRuntimeState;
     private bool _useNativeFenceMembers;
     private bool _shellProxyMemberViewApplied;
+    private long _appliedMemberViewEpoch;
     private HashSet<string> _appliedShellProxyIdentities = new(StringComparer.OrdinalIgnoreCase);
     private const double FenceMenuWidth = 180;
     private const double FenceMenuHeight = 180;
@@ -98,6 +109,10 @@ public partial class MainWindow : Window
         _nativeDesktopGateway = new EnhancementBackedNativeDesktopGateway(
             new NativeDesktopGateway(),
             _desktopFenceEnhancementHost);
+        _primaryDialogPresenter = new PrimaryDialogPresenter(
+            GetCurrentWpfDesktopLayout,
+            () => new PrimaryDialogHostOrigin(Left, Top),
+            ScheduleDesktopLayerZOrderRestore);
         _shellContextMenuWarmup = new ShellContextMenuWarmupService(_shellContextMenu);
         InitializeComponent();
         ContentRendered += OnMainContentRendered;
@@ -105,7 +120,7 @@ public partial class MainWindow : Window
         _store = store;
         _config = config;
         ApplyTheme();
-        _saveDebounced = new DebouncedAction(TimeSpan.FromMilliseconds(500), () => _store.SaveAsync(_config));
+        _saveDebounced = new DebouncedAction(TimeSpan.FromMilliseconds(500), SavePendingConfigAsync);
         _desktopFolderWatcher = DesktopFolderWatcher.CreateDefault(SyncDesktopItemsFromWatcherAsync);
         var desktopLayerMaintenanceInterval = DesktopLayerMaintenancePolicy.GetPeriodicInterval();
         if (desktopLayerMaintenanceInterval is not null)
@@ -130,7 +145,7 @@ public partial class MainWindow : Window
         _nativeDesktopSyncTimer.Tick += OnNativeDesktopSyncTimerTick;
         _nativeDesktopObservationTimer = new DispatcherTimer(DispatcherPriority.Background)
         {
-            Interval = TimeSpan.FromSeconds(2)
+            Interval = TimeSpan.FromMilliseconds(250)
         };
         _nativeDesktopObservationTimer.Tick += OnNativeDesktopObservationTimerTick;
 
@@ -149,14 +164,37 @@ public partial class MainWindow : Window
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
     }
 
-    public void RequestSave()
+    public void RequestSave(ConfigSaveReason reason = ConfigSaveReason.Automatic)
     {
+        _pendingSaveExpectedRevision ??= _store.Revision;
+        if (reason > _pendingSaveReason)
+        {
+            _pendingSaveReason = reason;
+        }
         _saveDebounced.Trigger();
+    }
+
+    private async Task SavePendingConfigAsync()
+    {
+        var reason = _pendingSaveReason;
+        var expectedRevision = _pendingSaveExpectedRevision;
+        _pendingSaveReason = ConfigSaveReason.Automatic;
+        _pendingSaveExpectedRevision = null;
+        try
+        {
+            await _store.SaveAsync(_config, reason, expectedRevision);
+            WriteLayerTrace($"Config saved: reason={reason}, revision={_store.Revision}.");
+        }
+        catch (ConfigSafetyException ex)
+        {
+            WriteLayerTrace($"Config save rejected safely: reason={reason}, revision={_store.Revision}, error={ex.Message}");
+            SetMemberViewWarning("检测到异常配置变更，已阻止覆盖桌面分区。");
+        }
     }
 
     public void NotifyFenceMembershipChanged()
     {
-        RequestSave();
+        RequestSave(ConfigSaveReason.UserMembershipChange);
         ScheduleNativeDesktopSync(synchronizeMembership: false);
     }
 
@@ -168,11 +206,46 @@ public partial class MainWindow : Window
             return false;
         }
 
-        RequestSave();
+        RequestSave(ConfigSaveReason.UserMembershipChange);
         return true;
     }
 
     public bool IsLayoutMode => _isLayoutMode;
+
+    public bool CanManipulateFence(FenceViewModel fence)
+    {
+        if (fence.Items.Count == 0 || _nativeFenceRuntime.IsReady)
+        {
+            return true;
+        }
+
+        SetMemberViewWarning("正在连接 Explorer 桌面，成员分区暂时不能移动或缩放。");
+        return false;
+    }
+
+    public bool BeginFenceLayoutInteraction()
+    {
+        return _fenceLayoutInteraction.Begin();
+    }
+
+    public void EndFenceLayoutInteraction()
+    {
+        var completion = _fenceLayoutInteraction.Complete();
+        if (!completion.WasActive)
+        {
+            return;
+        }
+
+        if (completion.StableTopology is { } topology)
+        {
+            ApplyStableDesktopLayout(topology);
+        }
+
+        if (completion.NativeSyncPending)
+        {
+            ScheduleNativeDesktopSync(synchronizeMembership: false);
+        }
+    }
 
     public void SetLayoutMode(bool enabled)
     {
@@ -376,11 +449,19 @@ public partial class MainWindow : Window
             snapState);
         if (changed)
         {
-            RequestSave();
+            RequestSave(ConfigSaveReason.UserFenceLayout);
             ScheduleNativeDesktopSync(synchronizeMembership: false);
         }
 
         return changed;
+    }
+
+    public void CancelFenceBounds(FenceViewModel fence, FenceBounds initialBounds)
+    {
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.RestoreFencePreview(fence, initialBounds);
+        }
     }
 
     public bool RemoveFence(FenceViewModel fence)
@@ -445,7 +526,7 @@ public partial class MainWindow : Window
         viewModel.RemoveFence(fence);
         _shellProxyMemberViewApplied = true;
         _appliedShellProxyIdentities = remainingIdentities.ToHashSet(StringComparer.OrdinalIgnoreCase);
-        RequestSave();
+        RequestSave(ConfigSaveReason.UserDeleteFence);
         return true;
     }
 
@@ -459,26 +540,12 @@ public partial class MainWindow : Window
 
     public bool? ShowDialogOnPrimary(Window dialog)
     {
-        PreparePrimaryWindow(dialog);
-        var owner = CreatePrimaryAnchorWindow();
-        try
-        {
-            owner.Show();
-            dialog.Owner = owner;
-            return dialog.ShowDialog();
-        }
-        finally
-        {
-            owner.Close();
-            ScheduleDesktopLayerZOrderRestore();
-        }
+        return _primaryDialogPresenter.ShowModal(dialog);
     }
 
     public void ShowWindowOnPrimary(Window window)
     {
-        PreparePrimaryWindow(window);
-        window.Show();
-        ScheduleDesktopLayerZOrderRestore();
+        _primaryDialogPresenter.ShowModeless(window);
     }
 
     public MessageBoxResult ShowPrimaryMessageBox(
@@ -488,17 +555,12 @@ public partial class MainWindow : Window
         MessageBoxImage icon,
         MessageBoxResult defaultResult = MessageBoxResult.None)
     {
-        var owner = CreatePrimaryAnchorWindow();
-        try
-        {
-            owner.Show();
-            return System.Windows.MessageBox.Show(owner, message, caption, buttons, icon, defaultResult);
-        }
-        finally
-        {
-            owner.Close();
-            ScheduleDesktopLayerZOrderRestore();
-        }
+        return _primaryDialogPresenter.ShowMessageBox(
+            message,
+            caption,
+            buttons,
+            icon,
+            defaultResult);
     }
 
     public void ScheduleDesktopLayerZOrderRestore()
@@ -1002,14 +1064,8 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            var bounds = ApplyCurrentDesktopLayout();
-            ClearSnapGuides();
-            if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))
-            {
-                WriteLayerTrace(_desktopWindowLayer.LastStatus);
-            }
-            _nativeInitialLayoutPending = true;
-            ScheduleNativeDesktopSync(synchronizeMembership: false);
+            _nativeDesktopObservationTimer.Interval = TimeSpan.FromMilliseconds(250);
+            ObserveStableMonitorTopology();
         }, DispatcherPriority.Send);
     }
 
@@ -1045,15 +1101,13 @@ public partial class MainWindow : Window
                 DeactivateShellFenceDropTargetsAfterRelease();
             }, DispatcherPriority.Normal));
         WriteLayerTrace($"Native mouse hook installed={_nativeDesktopMouseUpHook.IsInstalled}.");
-        if (!_desktopFenceEnhancementHost.Start(_config.NativeFenceEnhancementMode) &&
-            !string.IsNullOrWhiteSpace(_desktopFenceEnhancementHost.LastError))
-        {
-            WriteLayerTrace(_desktopFenceEnhancementHost.LastError);
-        }
         SetNativeMemberPresentation(!string.Equals(
             _config.NativeFenceEnhancementMode,
             "off",
             StringComparison.OrdinalIgnoreCase));
+        SetMemberViewWarning("正在连接 Explorer 桌面…");
+        ObserveNativeFenceRuntime();
+        BeginNativeFenceRuntimeConnection();
         ScheduleNativeDesktopSync(synchronizeMembership: false);
         _nativeDesktopObservationTimer.Start();
         _desktopLayerMaintenanceTimer?.Start();
@@ -1072,17 +1126,79 @@ public partial class MainWindow : Window
     private DesktopWindowBounds ApplyCurrentDesktopLayout()
     {
         var layout = GetCurrentWpfDesktopLayout();
+        if (_fenceLayoutInteraction.IsActive)
+        {
+            return new DesktopWindowBounds(Left, Top, Width, Height);
+        }
+
         var bounds = DesktopWindowBounds.FromLayout(layout);
         Left = bounds.Left;
         Top = bounds.Top;
         Width = bounds.Width;
         Height = bounds.Height;
 
-        if (DataContext is MainViewModel viewModel && viewModel.ApplyDesktopLayout(layout))
+        if (DataContext is MainViewModel viewModel)
         {
-            RequestSave();
+            _ = viewModel.ApplyDesktopLayout(layout, persistTopology: false);
         }
         return bounds;
+    }
+
+    private void ObserveStableMonitorTopology()
+    {
+        var layout = GetCurrentWpfDesktopLayout();
+        if (!_monitorTopologyStabilityGate.Observe(layout))
+        {
+            return;
+        }
+
+        var fingerprint = MonitorTopologyStabilityGate.CreateFingerprint(layout);
+        if (string.Equals(
+            fingerprint,
+            _lastAppliedMonitorTopologyFingerprint,
+            StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (_fenceLayoutInteraction.DeferStableTopology(layout))
+        {
+            return;
+        }
+
+        ApplyStableDesktopLayout(layout);
+    }
+
+    private void ApplyStableDesktopLayout(DesktopLayout layout)
+    {
+        var fingerprint = MonitorTopologyStabilityGate.CreateFingerprint(layout);
+        if (string.Equals(
+            fingerprint,
+            _lastAppliedMonitorTopologyFingerprint,
+            StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        var bounds = DesktopWindowBounds.FromLayout(layout);
+        Left = bounds.Left;
+        Top = bounds.Top;
+        Width = bounds.Width;
+        Height = bounds.Height;
+        if (DataContext is MainViewModel viewModel && viewModel.ApplyStableMonitorTopology(layout))
+        {
+            RequestSave(ConfigSaveReason.MonitorTopology);
+        }
+
+        _lastAppliedMonitorTopologyFingerprint = fingerprint;
+        ClearSnapGuides();
+        if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))
+        {
+            WriteLayerTrace(_desktopWindowLayer.LastStatus);
+        }
+
+        _nativeInitialLayoutPending = true;
+        ScheduleNativeDesktopSync(synchronizeMembership: false);
     }
 
     private DesktopLayout GetCurrentWpfDesktopLayout()
@@ -1090,79 +1206,9 @@ public partial class MainWindow : Window
         return _monitorLayoutService.GetCurrentLayout();
     }
 
-    private void PreparePrimaryWindow(Window window)
-    {
-        window.ShowInTaskbar = false;
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        PlaceWindowOnPrimary(window);
-        window.ContentRendered += (_, _) => PlaceWindowOnPrimary(window);
-    }
-
-    private void PlaceWindowOnPrimary(Window window)
-    {
-        var layout = GetCurrentWpfDesktopLayout();
-        var placement = ScreenPlacementService.CenterInPrimary(
-            ResolvePlacementWidth(window),
-            ResolvePlacementHeight(window),
-            layout);
-        window.Left = Left + placement.X;
-        window.Top = Top + placement.Y;
-    }
-
-    private Window CreatePrimaryAnchorWindow()
-    {
-        var anchor = new Window
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual,
-            WindowStyle = WindowStyle.None,
-            ResizeMode = ResizeMode.NoResize,
-            ShowInTaskbar = false,
-            ShowActivated = false,
-            AllowsTransparency = true,
-            Opacity = 0,
-            Width = 1,
-            Height = 1
-        };
-        PlaceWindowOnPrimary(anchor);
-        return anchor;
-    }
-
     private bool? ShowOpenFileDialogOnPrimary(Microsoft.Win32.OpenFileDialog dialog)
     {
-        var owner = CreatePrimaryAnchorWindow();
-        try
-        {
-            owner.Show();
-            return dialog.ShowDialog(owner);
-        }
-        finally
-        {
-            owner.Close();
-            ScheduleDesktopLayerZOrderRestore();
-        }
-    }
-
-    private static double ResolvePlacementWidth(Window window)
-    {
-        return GetFinitePositive(window.ActualWidth) ??
-            GetFinitePositive(window.Width) ??
-            GetFinitePositive(window.MinWidth) ??
-            360;
-    }
-
-    private static double ResolvePlacementHeight(Window window)
-    {
-        return GetFinitePositive(window.ActualHeight) ??
-            GetFinitePositive(window.Height) ??
-            GetFinitePositive(window.MinHeight) ??
-            220;
-    }
-
-    private static double? GetFinitePositive(double value)
-    {
-        return !double.IsNaN(value) && !double.IsInfinity(value) && value > 0
-            ? value
-            : null;
+        return _primaryDialogPresenter.ShowOpenFileDialog(dialog);
     }
 
     protected override void OnDeactivated(EventArgs e)
@@ -2111,26 +2157,172 @@ public partial class MainWindow : Window
             _nativeMembershipSyncPending = true;
             _membershipSyncRetryCount = 3;
         }
+
+        if (_fenceLayoutInteraction.DeferNativeSync())
+        {
+            _nativeDesktopSyncTimer.Stop();
+            return;
+        }
+
         _nativeDesktopSyncTimer.Stop();
         _nativeDesktopSyncTimer.Start();
     }
 
     private void OnNativeDesktopObservationTimerTick(object? sender, EventArgs e)
     {
+        ObserveStableMonitorTopology();
+        ObserveNativeFenceRuntime();
+
         if (_shellProxyMemberViewApplied && !_desktopFenceMemberViewHost.Heartbeat())
         {
-            _nativeFenceCircuitBreaker.RecordFailure();
+            _nativeFenceRuntime.MarkDisconnected();
             _shellProxyMemberViewApplied = false;
+            _appliedMemberViewEpoch = 0;
             _appliedShellProxyIdentities.Clear();
-            _desktopFenceMemberViewHost.RestoreAll();
-            SetNativeMemberPresentation(true);
-            SetMemberViewWarning(
-                _desktopFenceMemberViewHost.LastError ?? "Explorer 成员视图心跳失败，已恢复原生图标。");
+            FailOpenNativeFenceOnce(
+                _desktopFenceMemberViewHost.LastError ?? "Explorer 成员视图心跳失败，正在恢复连接…");
+            TraceNativeRuntimeState();
+        }
+        else if (_shellProxyMemberViewApplied)
+        {
+            var memberViewStatus = _desktopFenceMemberViewHost.MemberViewStatus;
+            if (memberViewStatus.Kind == NativeMemberViewStatusKind.Reconciling)
+            {
+                _nativeFenceRuntime.MarkReconciling();
+                SetMemberViewWarning("正在同步 Explorer 成员视图…");
+            }
+            else if (memberViewStatus.Kind == NativeMemberViewStatusKind.Ready)
+            {
+                _appliedMemberViewEpoch = memberViewStatus.ViewEpoch;
+                _nativeFenceRuntime.CompleteReconcile(true);
+                SetMemberViewWarning(null);
+            }
         }
 
-        if (!_nativeDesktopSyncTimer.IsEnabled && !_nativeMembershipSyncPending)
+        BeginNativeFenceRuntimeConnection();
+        if (_desktopFenceMemberViewHost.IsActive &&
+            !_shellProxyMemberViewApplied &&
+            _nativeFenceRuntime.TryBeginApply() &&
+            !_nativeDesktopSyncTimer.IsEnabled &&
+            !_nativeMembershipSyncPending)
         {
             ScheduleNativeDesktopSync(synchronizeMembership: false);
+        }
+        _nativeDesktopObservationTimer.Interval = _shellProxyMemberViewApplied
+            ? TimeSpan.FromMilliseconds(250)
+            : _nativeFenceRuntime.IsReady
+            ? TimeSpan.FromSeconds(2)
+            : TimeSpan.FromMilliseconds(250);
+    }
+
+    private void ObserveNativeFenceRuntime()
+    {
+        var explorerInstanceId = GetExplorerInstanceId();
+        string? fingerprint = null;
+        if (_nativeDesktopGateway.TryGetSnapshot(out var snapshot))
+        {
+            fingerprint = string.Join(
+                "|",
+                snapshot.Items
+                    .Select(item => NativeDesktopIdentity.Normalize(item.ShellIdentity))
+                    .Where(identity => identity.Length > 0)
+                    .OrderBy(identity => identity, StringComparer.OrdinalIgnoreCase));
+        }
+
+        var explorerChanged = _nativeFenceRuntime.ObserveExplorer(explorerInstanceId, fingerprint);
+        if (explorerChanged)
+        {
+            _shellProxyMemberViewApplied = false;
+            _appliedMemberViewEpoch = 0;
+            _appliedShellProxyIdentities.Clear();
+            SetNativeMemberPresentation(true);
+            SetMemberViewWarning("正在连接 Explorer 桌面…");
+        }
+
+        TraceNativeRuntimeState();
+    }
+
+    private void BeginNativeFenceRuntimeConnection()
+    {
+        if (string.Equals(_config.NativeFenceEnhancementMode, "off", StringComparison.OrdinalIgnoreCase) ||
+            !_nativeFenceRuntime.TryBeginConnect() ||
+            Interlocked.CompareExchange(ref _nativeConnectionInFlight, 1, 0) != 0)
+        {
+            return;
+        }
+
+        SetMemberViewWarning("正在连接 Explorer 桌面…");
+        TraceNativeRuntimeState();
+        _ = Task.Run(() => _desktopFenceEnhancementHost.Start(_config.NativeFenceEnhancementMode))
+            .ContinueWith(task => Dispatcher.BeginInvoke(() =>
+            {
+                Interlocked.Exchange(ref _nativeConnectionInFlight, 0);
+                var connected = task.Status == TaskStatus.RanToCompletion && task.Result;
+                _nativeFenceRuntime.CompleteConnect(connected);
+                if (connected)
+                {
+                    SetMemberViewWarning("正在恢复分区成员…");
+                    ScheduleNativeDesktopSync(synchronizeMembership: false);
+                }
+                else
+                {
+                    SetNativeMemberPresentation(true);
+                    SetMemberViewWarning(_desktopFenceEnhancementHost.LastError ?? "Explorer 桌面连接失败，正在重试…");
+                }
+
+                TraceNativeRuntimeState();
+            }, DispatcherPriority.Background));
+    }
+
+    private void FailOpenNativeFenceOnce(string warning)
+    {
+        _appliedMemberViewEpoch = 0;
+        SetNativeMemberPresentation(true);
+        SetMemberViewWarning(warning);
+        if (!_nativeFenceRuntime.TryBeginFailOpenRestore())
+        {
+            return;
+        }
+
+        _desktopFenceMemberViewHost.RestoreAll();
+        WriteLayerTrace($"Native fence fail-open restore issued: explorer={_nativeFenceRuntime.ExplorerInstanceId}.");
+    }
+
+    private void TraceNativeRuntimeState()
+    {
+        _coldStartAcceptanceRecorder.CompleteIfReady(
+            _nativeFenceRuntime,
+            _config.Fences.Count,
+            _config.Fences.Sum(fence => fence.Items.Count));
+        if (_lastLoggedNativeRuntimeState == _nativeFenceRuntime.State)
+        {
+            return;
+        }
+
+        _lastLoggedNativeRuntimeState = _nativeFenceRuntime.State;
+        WriteLayerTrace(
+            $"Native fence runtime: state={_nativeFenceRuntime.State}, explorer={_nativeFenceRuntime.ExplorerInstanceId}, " +
+            $"failures={_nativeFenceRuntime.FailureCount}, revision={_store.Revision}.");
+    }
+
+    private static long GetExplorerInstanceId()
+    {
+        using var current = Process.GetCurrentProcess();
+        var processes = Process.GetProcessesByName("explorer");
+        try
+        {
+            return processes
+                .Where(process => process.SessionId == current.SessionId)
+                .Select(process => (long)process.Id)
+                .DefaultIfEmpty(0)
+                .Max();
+        }
+        finally
+        {
+            foreach (var process in processes)
+            {
+                process.Dispose();
+            }
         }
     }
 
@@ -2138,7 +2330,8 @@ public partial class MainWindow : Window
     {
         _nativeFenceDrag = null;
         _nativeFenceDragEnd = null;
-        if (_isLayoutMode || (IsFenceChromePoint(x, y) && !IsNativeMemberSlotPoint(x, y)) ||
+        if (!_nativeFenceRuntime.IsReady || _isLayoutMode ||
+            (IsFenceChromePoint(x, y) && !IsNativeMemberSlotPoint(x, y)) ||
             !_nativeDesktopGateway.TryGetSnapshot(out var snapshot))
         {
             return;
@@ -2153,7 +2346,7 @@ public partial class MainWindow : Window
 
     private void ActivateShellFenceDropTargets()
     {
-        if (_nativeFenceDrag is null || _isLayoutMode)
+        if (!_nativeFenceRuntime.IsReady || _nativeFenceDrag is null || _isLayoutMode)
         {
             return;
         }
@@ -2188,6 +2381,13 @@ public partial class MainWindow : Window
 
     private bool OnShellFenceDropReceived(ShellFenceDropResult result)
     {
+        if (!_nativeFenceRuntime.IsReady)
+        {
+            WriteLayerTrace("Shell fence drop rejected: native runtime is not ready.");
+            SetMemberViewWarning("正在连接 Explorer 桌面，暂时不能把图标加入分区。");
+            return false;
+        }
+
         if (!_nativeDesktopGateway.TryGetSnapshot(out var snapshot))
         {
             WriteLayerTrace($"Shell fence drop rejected: {_nativeDesktopGateway.LastError}");
@@ -2251,7 +2451,7 @@ public partial class MainWindow : Window
             }
 
             QueueItemImageWarmup();
-            RequestSave();
+            RequestSave(ConfigSaveReason.UserMembershipChange);
             ScheduleNativeDesktopSync(synchronizeMembership: false);
             WriteLayerTrace(
                 $"Shell fence drop committed: fence={result.FenceId}, items={result.ShellIdentities.Count}, " +
@@ -2300,6 +2500,12 @@ public partial class MainWindow : Window
 
     private void OnNativeDesktopSyncTimerTick(object? sender, EventArgs e)
     {
+        if (_fenceLayoutInteraction.DeferNativeSync())
+        {
+            _nativeDesktopSyncTimer.Stop();
+            return;
+        }
+
         try
         {
             SynchronizeNativeDesktop();
@@ -2363,14 +2569,6 @@ public partial class MainWindow : Window
         _membershipSyncRetryCount = 0;
         _nativeFenceDrag = null;
         _nativeFenceDragEnd = null;
-        if (_fenceMemberLayoutEngine.ExpandFencesToFit(_config, snapshot, desktopLayout))
-        {
-            changed = true;
-            if (DataContext is MainViewModel expandedViewModel)
-            {
-                expandedViewModel.ApplyDesktopLayout(desktopLayout);
-            }
-        }
         var layout = _fenceMemberLayoutEngine.CreateLayout(_config, snapshot, desktopLayout);
         if (membershipChange?.HasChanges == true &&
             completedDrag is { OriginalFenceId: null } joinedDrag &&
@@ -2405,7 +2603,9 @@ public partial class MainWindow : Window
 
         if (changed)
         {
-            RequestSave();
+            RequestSave(membershipChange?.HasChanges == true
+                ? ConfigSaveReason.UserMembershipChange
+                : ConfigSaveReason.Automatic);
         }
 
         _nativeDesktopSyncTimer.Interval = TimeSpan.FromMilliseconds(350);
@@ -2418,14 +2618,14 @@ public partial class MainWindow : Window
     {
         // shell-proxy 模式下 Explorer 只保留松散桌面项目，成员由 WPF 分区承载。
         SetNativeMemberPresentation(true);
-        if (!_desktopFenceMemberViewHost.IsActive || !_nativeFenceCircuitBreaker.CanAttempt)
+        if (!_desktopFenceMemberViewHost.IsActive || !_nativeFenceRuntime.TryBeginApply())
         {
             _nativeMemberPlacements = [];
             ClearNativeMemberHoles();
             _shellProxyMemberViewApplied = false;
+            _appliedMemberViewEpoch = 0;
             _appliedShellProxyIdentities.Clear();
-            _desktopFenceMemberViewHost.RestoreAll();
-            SetMemberViewWarning("Explorer 成员视图不可用，已恢复原生桌面图标。");
+            SetMemberViewWarning("正在连接 Explorer 桌面…");
             return false;
         }
 
@@ -2450,9 +2650,14 @@ public partial class MainWindow : Window
                 vacatedPositions);
         if (_shellProxyMemberViewApplied &&
             _appliedShellProxyIdentities.SetEquals(identities) &&
-            loosePositions.Count == 0)
+            loosePositions.Count == 0 &&
+            _desktopFenceMemberViewHost.MemberViewStatus.Kind == NativeMemberViewStatusKind.Ready &&
+            _desktopFenceMemberViewHost.MemberViewStatus.ViewEpoch == _appliedMemberViewEpoch)
         {
+            _nativeFenceRuntime.CompleteApply(true);
             SetNativeMemberPresentation(false);
+            SetMemberViewWarning(null);
+            TraceNativeRuntimeState();
             return true;
         }
 
@@ -2461,37 +2666,39 @@ public partial class MainWindow : Window
             new DesktopFenceMemberViewState(generation, identities));
         if (!result.Succeeded)
         {
-            _nativeFenceCircuitBreaker.RecordFailure();
+            _nativeFenceRuntime.CompleteApply(false);
             _nativeMemberPlacements = [];
             ClearNativeMemberHoles();
             _shellProxyMemberViewApplied = false;
+            _appliedMemberViewEpoch = 0;
             _appliedShellProxyIdentities.Clear();
-            _desktopFenceMemberViewHost.RestoreAll();
-            SetMemberViewWarning(result.Error ?? "Explorer 未确认完整成员集合。");
+            FailOpenNativeFenceOnce(result.Error ?? "Explorer 未确认完整成员集合，正在恢复连接…");
             WriteLayerTrace(
-                $"Shell proxy member transaction failed ({_nativeFenceCircuitBreaker.FailureCount}/3): {result.Error}");
+                $"Shell proxy member transaction failed ({_nativeFenceRuntime.FailureCount}/3): {result.Error}");
+            TraceNativeRuntimeState();
             return false;
         }
 
         if (loosePositions.Count > 0 &&
             !_nativeDesktopGateway.TryPositionItems(loosePositions))
         {
-            _nativeFenceCircuitBreaker.RecordFailure();
-            _desktopFenceMemberViewHost.RestoreAll();
-            _shellProxyMemberViewApplied = false;
-            _appliedShellProxyIdentities.Clear();
-            SetMemberViewWarning(_nativeDesktopGateway.LastError ?? "桌面空位压缩失败。");
-            WriteLayerTrace($"Desktop compaction failed: {_nativeDesktopGateway.LastError}");
-            return false;
+            var now = System.DateTime.UtcNow;
+            if ((now - _lastDesktopCompactionWarning).TotalMinutes >= 1)
+            {
+                _lastDesktopCompactionWarning = now;
+                WriteLayerTrace($"Desktop compaction skipped without rolling back members: {_nativeDesktopGateway.LastError}");
+            }
         }
 
-        _nativeFenceCircuitBreaker.RecordSuccess();
+        _nativeFenceRuntime.CompleteApply(true);
         _nativeMemberPlacements = [];
         ClearNativeMemberHoles();
         _shellProxyMemberViewApplied = true;
+        _appliedMemberViewEpoch = result.ViewEpoch;
         _appliedShellProxyIdentities = identities.ToHashSet(StringComparer.OrdinalIgnoreCase);
         SetNativeMemberPresentation(false);
         SetMemberViewWarning(null);
+        TraceNativeRuntimeState();
         return true;
     }
 

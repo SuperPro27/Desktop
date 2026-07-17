@@ -9,7 +9,7 @@ public static class AppConfigMigrator
     public static bool Migrate(AppConfig config)
     {
         var changed = false;
-        if (config.Fences.Count == 0)
+        if (config.Fences.Count == 0 && config.Version < CurrentVersion)
         {
             config.Fences.Add(new FenceConfig
             {

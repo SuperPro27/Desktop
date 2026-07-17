@@ -10,6 +10,14 @@ public sealed class NativeFenceTapSafetyTests
         Assert.DoesNotContain("message == LVM_SETITEMPOSITION", source);
         Assert.DoesNotContain("g_viewMutationRedrawSuspended", source);
         Assert.DoesNotContain("CompactLooseItemsAfterProtectedSort", source);
+        Assert.DoesNotContain("CDRF_SKIPDEFAULT", source);
+        Assert.DoesNotContain("g_hiddenIndexes", source);
+        Assert.Contains("ListView_DeleteItem", source);
+        Assert.Contains("BeginMemberViewRefreshBarrier", source);
+        Assert.Contains("kMemberViewQuietPeriodMilliseconds = 60", source);
+        Assert.Contains("status ", source);
+        Assert.Contains("error busy members", source);
+        Assert.Contains("restoredIdentities.empty() ||", source);
     }
 
     private static string ReadTapSource()

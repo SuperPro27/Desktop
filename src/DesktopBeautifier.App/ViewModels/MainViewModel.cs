@@ -405,8 +405,15 @@ public sealed class MainViewModel
         return changed;
     }
 
-    public bool ApplyDesktopLayout(DesktopLayout layout)
+    public bool ApplyDesktopLayout(DesktopLayout layout, bool persistTopology = true)
     {
+        if (!persistTopology)
+        {
+            _desktopLayout = layout;
+            ApplyRuntimeDesktopLayout(layout);
+            return false;
+        }
+
         var isTemporaryLayout = IsTemporaryMonitorObservation(layout);
         _desktopLayout = isTemporaryLayout
             ? StabilizeTemporaryDesktopLayout(layout)
@@ -468,6 +475,28 @@ public sealed class MainViewModel
         }
 
         return changed;
+    }
+
+    public bool ApplyStableMonitorTopology(DesktopLayout layout)
+    {
+        _desktopLayout = layout;
+        if (IsTemporaryMonitorObservation(layout))
+        {
+            ApplyRuntimeDesktopLayout(layout);
+            return false;
+        }
+
+        var changed = IsMonitorLayoutChanged(layout);
+        MonitorLayoutService.CopyToConfig(layout, _config.MonitorLayout);
+        ApplyRuntimeDesktopLayout(layout);
+        return changed;
+    }
+
+    public void RestoreFencePreview(FenceViewModel fence, FenceBounds bounds)
+    {
+        fence.SetPreviewCanvasBounds(bounds);
+        fence.VisualState.IsSnapHighlighted = false;
+        ClearSnapGuides();
     }
 
     public bool SetFenceBounds(
@@ -553,8 +582,8 @@ public sealed class MainViewModel
             var snapHeight = monitorSnapContext?.Monitor.DipHeight ?? desktopHeight;
             var snapOptions = monitorSnapContext is { } context
                 ? new FenceSnapOptions(
-                    DesktopEdgeDistance: 12 / context.Monitor.DpiScale,
-                    FenceEdgeDistance: 10 / context.Monitor.DpiScale)
+                    DesktopEdgeDistance: 12,
+                    FenceEdgeDistance: 10)
                 : null;
             var snapResult = FenceSnapService.AdjustWithGuides(
                 snapRequest,

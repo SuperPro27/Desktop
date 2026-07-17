@@ -103,6 +103,38 @@ public sealed class DesktopFenceEnhancementHostTests
             Assert.Equal("V\t4\t12", lines[0]);
             Assert.Equal(3, lines.Length);
             Assert.False(host.ApplyMembers(state).Succeeded);
+            Assert.True(host.ApplyMembers(new DesktopFenceMemberViewState(
+                13,
+                [@"C:\Desktop\a.txt", @"C:\Desktop\b.txt"])).Succeeded);
+        }
+        finally
+        {
+            File.Delete(statePath + ".members");
+            File.Delete(statePath + ".members.tmp");
+        }
+    }
+
+    [Fact]
+    public void ShellProxy_SameMembersWithNewGenerationStillSendsNativeTransaction()
+    {
+        var commands = new List<IReadOnlyList<string>>();
+        var statePath = Path.Combine(Path.GetTempPath(), $"fence-member-view-{Guid.NewGuid():N}.txt");
+        try
+        {
+            using var host = new DesktopFenceEnhancementHost(
+                "fake-host.exe",
+                statePath,
+                arguments =>
+                {
+                    commands.Add(arguments.ToList());
+                    return true;
+                });
+            Assert.True(host.Start("shell-proxy"));
+
+            Assert.True(host.ApplyMembers(new DesktopFenceMemberViewState(1, [@"C:\Desktop\a.txt"])).Succeeded);
+            Assert.True(host.ApplyMembers(new DesktopFenceMemberViewState(2, [@"C:\Desktop\a.txt"])).Succeeded);
+
+            Assert.Equal(2, commands.Count(command => command[0] == "members"));
         }
         finally
         {

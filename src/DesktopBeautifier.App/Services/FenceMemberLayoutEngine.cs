@@ -5,8 +5,6 @@ namespace DesktopBeautifier.Services;
 
 public interface IFenceMemberLayoutEngine
 {
-    bool ExpandFencesToFit(AppConfig config, NativeDesktopSnapshot snapshot, DesktopLayout desktopLayout);
-
     NativeDesktopFenceLayoutResult CreateLayout(
         AppConfig config,
         NativeDesktopSnapshot snapshot,
@@ -17,36 +15,6 @@ public sealed class FenceMemberLayoutEngine : IFenceMemberLayoutEngine
 {
     private const double HeaderHeightDip = 36;
     private const double PaddingDip = 10;
-
-    public bool ExpandFencesToFit(
-        AppConfig config,
-        NativeDesktopSnapshot snapshot,
-        DesktopLayout desktopLayout)
-    {
-        var changed = false;
-        var spacingX = Math.Max(48, snapshot.Spacing.X);
-        var spacingY = Math.Max(48, snapshot.Spacing.Y);
-        foreach (var fence in config.Fences)
-        {
-            var monitor = desktopLayout.FindWorkArea(fence.MonitorId) ?? desktopLayout.FindPrimaryWorkArea();
-            var scale = Math.Max(0.01, monitor.DpiScale);
-            var paddingPixels = PaddingDip * scale;
-            var headerPixels = HeaderHeightDip * scale;
-            var columns = Math.Max(1, (int)Math.Floor((fence.Width * scale - paddingPixels * 2) / spacingX));
-            var existingMembers = fence.Items.Count(item => !string.IsNullOrWhiteSpace(item.ShellIdentity));
-            var requiredRows = existingMembers == 0 ? 0 : (int)Math.Ceiling(existingMembers / (double)columns);
-            var requiredHeight = (headerPixels + paddingPixels * 2 + requiredRows * spacingY) / scale;
-            var maximumHeight = Math.Max(120, monitor.DipHeight - fence.Y);
-            var targetHeight = Math.Min(maximumHeight, Math.Max(fence.Height, requiredHeight));
-            if (targetHeight - fence.Height >= 0.5)
-            {
-                fence.Height = targetHeight;
-                changed = true;
-            }
-        }
-
-        return changed;
-    }
 
     public NativeDesktopFenceLayoutResult CreateLayout(
         AppConfig config,

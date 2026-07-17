@@ -37,17 +37,36 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
+        if (!window.CanManipulateFence(fence))
+        {
+            e.Handled = true;
+            return;
+        }
+
         var start = e.GetPosition(window);
         var originalX = fence.CanvasX;
         var originalY = fence.CanvasY;
+        if (!window.BeginFenceLayoutInteraction())
+        {
+            e.Handled = true;
+            return;
+        }
+
         var session = new FenceDragSession(
             new FenceBounds(originalX, originalY, fence.Width, fence.Height),
-            FenceSnapMode.Move);
-        CaptureMouse();
+            FenceSnapMode.Move,
+            start.X,
+            start.Y);
+        if (!CaptureMouse())
+        {
+            window.EndFenceLayoutInteraction();
+            return;
+        }
 
         System.Windows.Input.MouseEventHandler? move = null;
         MouseButtonEventHandler? up = null;
         System.Windows.Input.MouseEventHandler? lostCapture = null;
+        System.Windows.Input.KeyEventHandler? keyDown = null;
         EventHandler? rendering = null;
         var finished = false;
 
@@ -62,18 +81,22 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             MouseMove -= move;
             MouseLeftButtonUp -= up;
             LostMouseCapture -= lostCapture;
+            window.PreviewKeyDown -= keyDown;
             CompositionTarget.Rendering -= rendering;
-            if (commit)
+            try
             {
-                window.CommitFenceBounds(fence, session.Commit(), FenceSnapMode.Move, session.SnapState);
+                if (commit)
+                {
+                    window.CommitFenceBounds(fence, session.Commit(), FenceSnapMode.Move, session.SnapState);
+                }
+                else
+                {
+                    window.CancelFenceBounds(fence, session.Cancel());
+                }
             }
-            else
+            finally
             {
-                window.PreviewFenceBounds(
-                    fence,
-                    session.Cancel(),
-                    FenceSnapMode.Move,
-                    forceNative: true);
+                window.EndFenceLayoutInteraction();
             }
 
             fence.VisualState.IsSnapHighlighted = false;
@@ -83,11 +106,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         move = (_, args) =>
         {
             var current = args.GetPosition(window);
-            session.Update(new FenceBounds(
-                originalX + current.X - start.X,
-                originalY + current.Y - start.Y,
-                fence.Width,
-                fence.Height));
+            session.UpdateFromPointer(current.X, current.Y);
         };
 
         up = (_, _) =>
@@ -97,6 +116,17 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         };
 
         lostCapture = (_, _) => Finish(commit: true);
+        keyDown = (_, args) =>
+        {
+            if (args.Key != Key.Escape)
+            {
+                return;
+            }
+
+            Finish(commit: false);
+            ReleaseMouseCapture();
+            args.Handled = true;
+        };
         rendering = (_, args) =>
         {
             if (args is RenderingEventArgs frame && session.TryTakeFrame(frame.RenderingTime, out var bounds))
@@ -108,6 +138,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         MouseMove += move;
         MouseLeftButtonUp += up;
         LostMouseCapture += lostCapture;
+        window.PreviewKeyDown += keyDown;
         CompositionTarget.Rendering += rendering;
         e.Handled = true;
     }
@@ -455,11 +486,24 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
+        if (!window.CanManipulateFence(fence))
+        {
+            return;
+        }
+
+        if (!window.BeginFenceLayoutInteraction())
+        {
+            return;
+        }
+
         _resizeFence = fence;
         _resizeWindow = window;
+        var pointer = Mouse.GetPosition(window);
         _resizeSession = new FenceDragSession(
             new FenceBounds(fence.CanvasX, fence.CanvasY, fence.Width, fence.Height),
-            FenceSnapMode.Resize);
+            FenceSnapMode.Resize,
+            pointer.X,
+            pointer.Y);
         CompositionTarget.Rendering += OnResizeRendering;
     }
 
@@ -467,12 +511,9 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     {
         if (_resizeSession is { } session)
         {
-            var latest = session.LatestBounds;
-            session.Update(latest with
-            {
-                Width = latest.Width + e.HorizontalChange,
-                Height = latest.Height + e.VerticalChange
-            });
+            IInputElement pointerTarget = _resizeWindow is null ? this : _resizeWindow;
+            var pointer = Mouse.GetPosition(pointerTarget);
+            session.UpdateFromPointer(pointer.X, pointer.Y);
         }
     }
 
@@ -495,9 +536,23 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             _resizeFence is { } fence &&
             _resizeWindow is { } window)
         {
-            window.CommitFenceBounds(fence, session.Commit(), FenceSnapMode.Resize, session.SnapState);
-            fence.VisualState.IsSnapHighlighted = false;
-            window.ClearSnapGuides();
+            try
+            {
+                if (e.Canceled)
+                {
+                    window.CancelFenceBounds(fence, session.Cancel());
+                }
+                else
+                {
+                    window.CommitFenceBounds(fence, session.Commit(), FenceSnapMode.Resize, session.SnapState);
+                }
+            }
+            finally
+            {
+                window.EndFenceLayoutInteraction();
+                fence.VisualState.IsSnapHighlighted = false;
+                window.ClearSnapGuides();
+            }
         }
 
         _resizeSession = null;

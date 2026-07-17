@@ -1,10 +1,17 @@
 # Native Windows 模块规范
 
+## DesktopFenceTap 成员视图租约
+
+- `DesktopFenceTap` 的 `members`、`reconcile` 与 `status` 协议必须返回 Explorer 实例代次、成员 generation 和 `ViewEpoch`。相同 identity 集合不等于当前视图已接管，Host 不得以缓存伪造成功。
+- `reconcile` 只允许重施当前 `SysListView32` 的成员移除和身份核验；禁止调用 `IShellView::Refresh` 或以验证为名制造第二次刷新。
+- 视图重建消息必须在默认处理前建立短时重绘/输入屏障；静默 60ms 后重施成员移除，最长 1 秒。成功后恢复重绘并发布新的 `ViewEpoch`；失败后发布 `Failed`，由上层 fail-open。
+- `ListView_DeleteItem` 前后必须按 Shell parsing identity 二次核验并逆序删除。`NM_CUSTOMDRAW`、`CDRF_SKIPDEFAULT`、显示名称、坐标和临时索引不得作为成员隐藏或命中隔离的正式方案。
+
 本文是根目录 `AGENTS.md` 授权的 Windows 底层能力细则，用于指导 Win32、Explorer、Hook、TaskbarTap 和 C++ host 相关开发。
 
 ## 适用范围
 
-- P/Invoke、`user32.dll`、`kernel32.dll`、注册表、Explorer 窗口层级、Shell 菜单、全局 Hook、任务栏外观、TaskbarTap 和 C++ host。
+- P/Invoke、`user32.dll`、`kernel32.dll`、注册表、Explorer 窗口层级、Shell 菜单、全局 Hook、任务栏外观、`TaskbarTap`、`DesktopFenceTap` 和 C++ host。
 - 任何会受 Windows 版本、Explorer 重启、DPI、多显示器、权限策略或杀软影响的能力。
 
 ## 封装要求
@@ -13,6 +20,7 @@
 - WPF 层和 ViewModel 不直接持有 Win32 常量、窗口类名、结构体布局、Hook 句柄或 C++ host 命令细节。
 - 对外接口使用业务语义命名，例如 `ApplyTaskbarAppearance`、`RestoreDesktopIcons`、`ShowShellContextMenu`。
 - C++ host 的命令协议必须有集中构造和测试，不能在多个位置手写字符串命令。
+- 上层只能通过 `INativeDesktopGateway`、外观应用器或等价语义接口调用 native 能力；Native 层不得修改分区成员事实、用户几何或配置。
 
 ## 失败策略
 
@@ -20,15 +28,26 @@
 - DLL 被占用、native 进程启动失败、权限不足、Hook 安装失败时，主程序应保持可用。
 - 对会影响系统状态的操作，应尽量提供恢复动作，例如退出时恢复桌面图标或任务栏状态。
 - Native 失败不能静默吞掉关键信息；需要在诊断日志或交付说明中保留可定位线索。
+- `DesktopFenceTap` 失败时必须 fail-open：恢复 Explorer 原生项目、停用不可信代理呈现，并保留分区成员配置等待重连。
+
+## Host 协议与生命周期
+
+- `TaskbarTapHost` 只负责任务栏外观命令和进程退出恢复；产品状态优先级由 C# 层解析，host 不读取或改写用户配置。
+- `DesktopFenceTapHost` 只负责 Explorer identity、视图成员和布局协议；它不得决定分区归属、排序模式、几何或保存原因。
+- 命令构造、协议版本、generation、identity 归一化和返回值解析必须集中管理并有测试。旧 generation、重复 identity、版本不匹配或不完整确认必须拒绝应用。
+- 启动、连接、心跳、重连、关闭和恢复必须是幂等操作。Explorer 进程变化后，旧句柄、旧 ready 状态和旧 generation 全部失效。
+- 外部进程调用必须有超时和无窗口运行策略；超时后停止等待或终止受控子进程，不能阻塞 WPF UI 或应用退出。
+- 连续失败必须进入有界重试或熔断冷却。半开探测成功后才能恢复增强；不得使用高频无限拉起掩盖协议或权限错误。
 
 ## C++ 与生成文件
 
-- `native/TaskbarTap` 下的 C++、IDL、RC、DEF 和构建脚本是源码。
+- `native/TaskbarTap` 与 `native/DesktopFenceTap` 下的 C++、头文件、IDL、RC、DEF 和构建脚本是源码。
 - `bin/`、生成的 `.dll`、`.exe`、`.obj`、`.exp`、`.lib`、`.res`、`.tlb` 默认是构建产物，不应作为普通源码提交。
 - 如果某个生成文件必须提交，必须在交付说明中写明原因和再生成方式。
 
 ## 测试与手工验收
 
 - 可测试的策略、命令构造、窗口筛选、状态解析必须有单元测试。
+- 两个 host 的协议需要覆盖命令构造、版本/generation 校验、重复 identity、超时、重连、熔断和恢复策略。
 - 真实 Explorer、任务栏、多显示器、DPI、开机自启、Hook 和 Shell 菜单行为必须列入手工验证。
 - 涉及 native 变更时，至少验证主程序启动、退出恢复、Explorer 重启后可用性和发布脚本。

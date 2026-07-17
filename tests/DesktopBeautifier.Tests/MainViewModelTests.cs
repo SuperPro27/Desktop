@@ -715,6 +715,86 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void ApplyStableMonitorTopology_NeverChangesFenceGeometry()
+    {
+        var fence = new FenceConfig
+        {
+            MonitorId = "right",
+            X = 149.3333,
+            Y = 278.6667,
+            Width = 804.6667,
+            Height = 356
+        };
+        var config = new AppConfig
+        {
+            Fences = [fence],
+            MonitorLayout = new MonitorLayoutConfig
+            {
+                PrimaryMonitorId = "primary",
+                WorkAreas =
+                [
+                    new MonitorWorkAreaConfig { MonitorId = "primary", Width = 1920, Height = 1080, DpiScale = 1 },
+                    new MonitorWorkAreaConfig { MonitorId = "right", X = 1920, Width = 2560, Height = 1440, DpiScale = 1.5 }
+                ]
+            }
+        };
+        var vm = new MainViewModel(config);
+        var changedLayout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 1920, 1040, 1),
+            new MonitorWorkArea("right", false, 1920, -200, 2560, 1400, 1.5)
+        ]);
+
+        var changed = vm.ApplyStableMonitorTopology(changedLayout);
+
+        Assert.True(changed);
+        Assert.Equal("right", fence.MonitorId);
+        Assert.Equal(149.3333, fence.X, 4);
+        Assert.Equal(278.6667, fence.Y, 4);
+        Assert.Equal(804.6667, fence.Width, 4);
+        Assert.Equal(356, fence.Height);
+    }
+
+    [Fact]
+    public void ApplyStableMonitorTopology_WhenMonitorTemporarilyMissing_OnlyProjectsAtRuntime()
+    {
+        var fence = new FenceConfig
+        {
+            MonitorId = "right",
+            X = 149.3333,
+            Y = 278.6667,
+            Width = 804.6667,
+            Height = 356
+        };
+        var config = new AppConfig
+        {
+            Fences = [fence],
+            MonitorLayout = new MonitorLayoutConfig
+            {
+                PrimaryMonitorId = "primary",
+                WorkAreas =
+                [
+                    new MonitorWorkAreaConfig { MonitorId = "primary", Width = 1920, Height = 1080, DpiScale = 1 },
+                    new MonitorWorkAreaConfig { MonitorId = "right", X = 1920, Width = 2560, Height = 1440, DpiScale = 1.5 }
+                ]
+            }
+        };
+        var vm = new MainViewModel(config);
+        var temporary = MonitorLayoutService.CreateLayout(
+            [new MonitorWorkArea("primary", true, 0, 0, 1920, 1040, 1)]);
+
+        var changed = vm.ApplyStableMonitorTopology(temporary);
+
+        Assert.False(changed);
+        Assert.Equal(2, config.MonitorLayout.WorkAreas.Count);
+        Assert.Equal("right", fence.MonitorId);
+        Assert.Equal(149.3333, fence.X, 4);
+        Assert.Equal(278.6667, fence.Y, 4);
+        Assert.Equal(804.6667, fence.Width, 4);
+        Assert.Equal(356, fence.Height);
+    }
+
+    [Fact]
     public void ApplyDesktopLayout_WhenSavedPrimaryStillExistsButCurrentPrimaryChanges_DoesNotPersistTemporaryPrimary()
     {
         var config = new AppConfig

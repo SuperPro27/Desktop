@@ -203,4 +203,129 @@ public sealed class ConfigStoreTests
 
         Assert.Equal(111, restored.Fences[0].X);
     }
+
+    [Fact]
+    public async Task SaveAsync_BackupContainsPreviousVersion()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        config.Fences[0].X = 100;
+        await store.SaveAsync(config);
+
+        config.Fences[0].X = 200;
+        await store.SaveAsync(config, ConfigSaveReason.UserFenceLayout);
+
+        var backupStore = new ConfigStore(path + ".bak");
+        var backup = await backupStore.LoadAsync();
+        Assert.Equal(100, backup.Fences[0].X);
+    }
+
+    [Fact]
+    public async Task SaveAsync_RejectsImplicitFenceClear()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        await store.SaveAsync(config);
+        config.Fences.Clear();
+
+        await Assert.ThrowsAsync<ConfigSafetyException>(() =>
+            store.SaveAsync(config, ConfigSaveReason.Automatic));
+
+        var persisted = await new ConfigStore(path).LoadAsync();
+        Assert.Single(persisted.Fences);
+    }
+
+    [Fact]
+    public async Task SaveAsync_AllowsExplicitFenceDelete()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        await store.SaveAsync(config);
+        config.Fences.Clear();
+
+        await store.SaveAsync(config, ConfigSaveReason.UserDeleteFence);
+
+        var persisted = await new ConfigStore(path).LoadAsync();
+        Assert.Empty(persisted.Fences);
+    }
+
+    [Theory]
+    [InlineData(ConfigSaveReason.Automatic)]
+    [InlineData(ConfigSaveReason.MonitorTopology)]
+    [InlineData(ConfigSaveReason.UserPreference)]
+    [InlineData(ConfigSaveReason.UserMembershipChange)]
+    public async Task SaveAsync_RejectsFenceGeometryFromUnauthorizedReason(ConfigSaveReason reason)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        await store.SaveAsync(config);
+        config.Fences[0].Width += 100;
+
+        await Assert.ThrowsAsync<ConfigSafetyException>(() => store.SaveAsync(config, reason));
+
+        var persisted = await new ConfigStore(path).LoadAsync();
+        Assert.Equal(360, persisted.Fences[0].Width);
+    }
+
+    [Fact]
+    public async Task SaveAsync_AllowsUserFenceLayoutGeometry()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        await store.SaveAsync(config);
+        config.Fences[0].Width = 804.6667;
+        config.Fences[0].Height = 356;
+
+        await store.SaveAsync(config, ConfigSaveReason.UserFenceLayout);
+
+        var persisted = await new ConfigStore(path).LoadAsync();
+        Assert.Equal(804.6667, persisted.Fences[0].Width, 4);
+        Assert.Equal(356, persisted.Fences[0].Height);
+    }
+
+    [Fact]
+    public async Task SaveAsync_RejectsAutomaticMembershipReorder()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        config.Fences[0].Items.Add(new FenceItemConfig { Id = "one", ManualOrder = 0 });
+        config.Fences[0].Items.Add(new FenceItemConfig { Id = "two", ManualOrder = 1 });
+        await store.SaveAsync(config, ConfigSaveReason.UserMembershipChange);
+        config.Fences[0].Items[0].ManualOrder = 1;
+        config.Fences[0].Items[1].ManualOrder = 0;
+
+        await Assert.ThrowsAsync<ConfigSafetyException>(() =>
+            store.SaveAsync(config, ConfigSaveReason.Automatic));
+    }
+
+    [Fact]
+    public async Task LoadAsync_WhenAllSnapshotsAreCorrupt_DoesNotOverwriteCurrentFile()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        Directory.CreateDirectory(directory);
+        const string corrupt = "{ definitely broken";
+        await File.WriteAllTextAsync(path, corrupt);
+        await File.WriteAllTextAsync(path + ".bak", corrupt);
+        await File.WriteAllTextAsync(path + ".last-known-good", corrupt);
+        var store = new ConfigStore(path);
+
+        var fallback = await store.LoadAsync();
+
+        Assert.Equal("memory-default", store.RecoverySource);
+        Assert.Equal(corrupt, await File.ReadAllTextAsync(path));
+        Assert.Empty(fallback.Fences);
+    }
 }

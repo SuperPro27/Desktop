@@ -29,7 +29,6 @@ public sealed class ShellFenceMembershipCommit
 {
     private readonly IReadOnlyDictionary<FenceConfig, List<FenceItemConfig>> _items;
     private readonly IReadOnlyDictionary<FenceItemConfig, int> _orders;
-    private readonly IReadOnlyDictionary<FenceConfig, double> _heights;
 
     internal ShellFenceMembershipCommit(AppConfig config)
     {
@@ -38,7 +37,6 @@ public sealed class ShellFenceMembershipCommit
             .SelectMany(fence => fence.Items)
             .Distinct()
             .ToDictionary(item => item, item => item.ManualOrder);
-        _heights = config.Fences.ToDictionary(fence => fence, fence => fence.Height);
     }
 
     public void Revert()
@@ -47,7 +45,6 @@ public sealed class ShellFenceMembershipCommit
         {
             pair.Key.Items.Clear();
             pair.Key.Items.AddRange(pair.Value);
-            pair.Key.Height = _heights[pair.Key];
         }
 
         foreach (var pair in _orders)
@@ -156,7 +153,6 @@ public sealed class ShellFenceDropMembershipService : IShellFenceDropMembershipS
             target.Items.AddRange(orderedTarget);
 
             Reindex(config);
-            _ = layoutEngine.ExpandFencesToFit(config, snapshot, desktopLayout);
             commit = pendingCommit;
             return true;
         }

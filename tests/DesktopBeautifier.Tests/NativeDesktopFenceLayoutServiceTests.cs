@@ -64,23 +64,28 @@ public sealed class NativeDesktopFenceLayoutServiceTests
     }
 
     [Fact]
-    public void ExpandFencesToFit_GrowsWithinMonitorWithoutDroppingMembers()
+    public void CreateLayout_OverflowNeverChangesUserFenceGeometry()
     {
         var config = AppConfig.CreateDefault();
+        config.Fences[0].X = 125;
+        config.Fences[0].Y = 75;
         config.Fences[0].Width = 220;
         config.Fences[0].Height = 120;
-        for (var index = 0; index < 4; index++)
+        for (var index = 0; index < 11; index++)
         {
             config.Fences[0].Items.Add(Item(index.ToString(), index));
         }
         var snapshot = Snapshot(config.Fences[0].Items.Select((item, index) =>
             new NativeDesktopItem(item.ShellIdentity!, item.DisplayName, new NativeDesktopPoint(index * 80, 0))).ToArray());
 
-        var changed = new FenceMemberLayoutEngine().ExpandFencesToFit(config, snapshot, Layout());
+        var result = new FenceMemberLayoutEngine().CreateLayout(config, snapshot, Layout());
 
-        Assert.True(changed);
-        Assert.True(config.Fences[0].Height > 120);
-        Assert.Equal(4, config.Fences[0].Items.Count);
+        Assert.Equal(125, config.Fences[0].X);
+        Assert.Equal(75, config.Fences[0].Y);
+        Assert.Equal(220, config.Fences[0].Width);
+        Assert.Equal(120, config.Fences[0].Height);
+        Assert.Equal(11, config.Fences[0].Items.Count);
+        Assert.Equal(11, result.OverflowByFence["default"]);
     }
 
     [Fact]

@@ -29,6 +29,41 @@ public sealed class ShellFenceDropMembershipServiceTests
     }
 
     [Fact]
+    public void FullFenceDrop_AddsMemberWithoutChangingUserSize()
+    {
+        var config = CreateConfig();
+        config.Fences[0].Width = 220;
+        config.Fences[0].Height = 120;
+        for (var index = 0; index < 11; index++)
+        {
+            config.Fences[0].Items.Add(new FenceItemConfig
+            {
+                Id = $"existing-{index}",
+                ShellIdentity = $@"C:\Desktop\existing-{index}.txt",
+                ManualOrder = index
+            });
+        }
+        var incoming = new NativeDesktopItem(
+            @"C:\Desktop\incoming.txt",
+            "incoming.txt",
+            new NativeDesktopPoint(700, 500));
+
+        var committed = new ShellFenceDropMembershipService().TryCommit(
+            config,
+            new ShellFenceDropResult(config.Fences[0].Id, [incoming.ShellIdentity], 200, 200),
+            Snapshot(incoming),
+            Layout(),
+            new FakeGateway(),
+            new FenceMemberLayoutEngine(),
+            out var error);
+
+        Assert.True(committed, error);
+        Assert.Equal(12, config.Fences[0].Items.Count);
+        Assert.Equal(220, config.Fences[0].Width);
+        Assert.Equal(120, config.Fences[0].Height);
+    }
+
+    [Fact]
     public void DropExistingMember_TransfersAtomicallyToTargetFence()
     {
         var config = CreateConfig();

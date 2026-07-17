@@ -113,16 +113,27 @@ public sealed class AppConfigMigratorTests
     }
 
     [Fact]
-    public void Migrate_WhenFenceListIsEmpty_AddsDefaultFence()
+    public void Migrate_WhenCurrentFenceListIsEmpty_PreservesExplicitEmptyLayout()
     {
         var config = AppConfig.CreateDefault();
         config.Fences.Clear();
 
         var changed = AppConfigMigrator.Migrate(config);
 
+        Assert.False(changed);
+        Assert.Empty(config.Fences);
+    }
+
+    [Fact]
+    public void Migrate_WhenLegacyFenceListIsEmpty_AddsDefaultFence()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Version = 8;
+        config.Fences.Clear();
+
+        var changed = AppConfigMigrator.Migrate(config);
+
         Assert.True(changed);
-        var fence = Assert.Single(config.Fences);
-        Assert.Equal("default", fence.Id);
-        Assert.Equal("默认分区", fence.Title);
+        Assert.Single(config.Fences);
     }
 }
