@@ -2197,6 +2197,12 @@ public partial class MainWindow : Window
                 _nativeFenceRuntime.CompleteReconcile(true);
                 SetMemberViewWarning(null);
             }
+            else if (memberViewStatus.Kind == NativeMemberViewStatusKind.Legacy)
+            {
+                _appliedMemberViewEpoch = 0;
+                _nativeFenceRuntime.CompleteReconcile(true);
+                SetMemberViewWarning("正在以兼容模式接管分区成员；重启 Explorer 后将启用刷新排他保护。");
+            }
         }
 
         BeginNativeFenceRuntimeConnection();

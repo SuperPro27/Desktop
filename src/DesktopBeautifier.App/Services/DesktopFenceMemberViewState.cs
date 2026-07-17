@@ -36,6 +36,7 @@ public enum NativeMemberViewStatusKind
 {
     Unknown,
     Ready,
+    Legacy,
     Reconciling,
     Failed
 }
@@ -105,12 +106,32 @@ public static class DesktopFenceMemberViewStateSerializer
                 complete ? null : "Explorer 未完整移除全部分区成员。" );
         }
 
-        if (parts.Length == 6 && string.Equals(parts[0], "ok", StringComparison.OrdinalIgnoreCase))
+        // Explorer 会在生命周期内固定加载 Tap DLL。直接运行新应用目录而没有
+        // 重启 Explorer 时，可能仍连接到上一版、尚未携带 ViewEpoch 的 Tap。
+        // 旧协议仍会返回完整的 identity 数量；在这种受限兼容状态下允许呈现，
+        // 但绝不把它伪装成带租约的 Ready 状态。
+        if (parts.Length == 6 &&
+            string.Equals(parts[0], "ok", StringComparison.OrdinalIgnoreCase) &&
+            long.TryParse(parts[1], out var legacyGeneration) &&
+            int.TryParse(parts[2], out var legacyRequested) &&
+            int.TryParse(parts[3], out var legacyMatched) &&
+            int.TryParse(parts[4], out var legacyRemoved) &&
+            long.TryParse(parts[5], out var legacyExplorerGeneration))
         {
-            return DesktopFenceMemberViewApplyResult.Failure(
-                state.Generation,
-                state.NormalizedIdentities.Count,
-                "检测到旧版 DesktopFenceTap 协议；请完成安装升级并重新启动 Explorer 后再接管分区成员。");
+            var complete = legacyGeneration == state.Generation &&
+                legacyRequested == state.NormalizedIdentities.Count &&
+                legacyMatched == legacyRequested &&
+                legacyRemoved == legacyRequested;
+            return new DesktopFenceMemberViewApplyResult(
+                complete,
+                legacyGeneration,
+                legacyRequested,
+                legacyMatched,
+                legacyRemoved,
+                legacyExplorerGeneration,
+                0,
+                [],
+                complete ? null : "旧版 DesktopFenceTap 未完整移除全部成员。");
         }
 
         var missing = parts
@@ -147,7 +168,7 @@ public static class DesktopFenceMemberViewStateSerializer
 
         if (string.Equals(reply?.Trim(), "ok", StringComparison.OrdinalIgnoreCase))
         {
-            return new NativeMemberViewStatus(NativeMemberViewStatusKind.Ready, 0, 0, 0, 0);
+            return new NativeMemberViewStatus(NativeMemberViewStatusKind.Legacy, 0, 0, 0, 0);
         }
 
         return new NativeMemberViewStatus(

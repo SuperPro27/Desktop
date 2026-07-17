@@ -163,7 +163,9 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
                     state.Generation,
                     state.NormalizedIdentities);
                 MemberViewStatus = new NativeMemberViewStatus(
-                    NativeMemberViewStatusKind.Ready,
+                    result.ViewEpoch > 0
+                        ? NativeMemberViewStatusKind.Ready
+                        : NativeMemberViewStatusKind.Legacy,
                     result.ExplorerGeneration,
                     result.ViewEpoch,
                     result.Generation,
@@ -217,7 +219,9 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
             _lastExplorerGeneration = result.ExplorerGeneration;
             _lastViewEpoch = result.ViewEpoch;
             MemberViewStatus = new NativeMemberViewStatus(
-                NativeMemberViewStatusKind.Ready,
+                result.ViewEpoch > 0
+                    ? NativeMemberViewStatusKind.Ready
+                    : NativeMemberViewStatusKind.Legacy,
                 result.ExplorerGeneration,
                 result.ViewEpoch,
                 result.Generation,

@@ -28,6 +28,7 @@
 - 技术选型、分层架构、长期边界：`docs/architecture/engineering-guidelines.md`
 - 正式模块清单、主规范归属、成熟度与缺口：`docs/architecture/module-catalog.md`
 - WPF、XAML、ViewModel、code-behind 边界：`docs/modules/wpf-ui.md`
+- 分区容器、成员关系、拖拽缩放、输入命中与 Native 边界：`docs/modules/desktop-fences.md`
 - Win32、Explorer、Hook、TaskbarTap、C++ host：`docs/modules/native-windows.md`
 - 配置 schema、迁移、备份、兼容策略：`docs/modules/configuration.md`
 - 桌面扫描、松散项目、Explorer 接管、原生图标与桌面窗口层：`docs/modules/desktop-workspace.md`

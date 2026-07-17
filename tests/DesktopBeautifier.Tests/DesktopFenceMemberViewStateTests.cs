@@ -42,13 +42,22 @@ public sealed class DesktopFenceMemberViewStateTests
     }
 
     [Fact]
-    public void ParseReply_RejectsPinnedOldTapProtocolInsteadOfFakingALease()
+    public void ParseReply_AcceptsCompletePinnedOldTapProtocolAsLegacyPresentation()
     {
         var state = new DesktopFenceMemberViewState(8, [@"C:\Desktop\a.txt"]);
 
         var result = DesktopFenceMemberViewStateSerializer.ParseReply("ok 8 1 1 1 99", state);
 
-        Assert.False(result.Succeeded);
-        Assert.Contains("旧版", result.Error);
+        Assert.True(result.Succeeded);
+        Assert.Equal(0, result.ViewEpoch);
+    }
+
+    [Fact]
+    public void ParseStatus_RecognizesOldTapAsLegacyInsteadOfAViewLease()
+    {
+        var status = DesktopFenceMemberViewStateSerializer.ParseStatus("ok");
+
+        Assert.Equal(NativeMemberViewStatusKind.Legacy, status.Kind);
+        Assert.Equal(0, status.ViewEpoch);
     }
 }

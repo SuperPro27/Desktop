@@ -102,7 +102,11 @@ namespace
         {
             const std::wstring response(reply, read / sizeof(wchar_t));
             std::wcout << response;
-            success = response == L"ok" || response.rfind(L"ok ", 0) == 0;
+            // `status` 是成功的只读探测响应，不以 `ok` 开头。
+            // 不能把它误判为注入失败，否则主程序会一直停留在“正在连接”。
+            success = response == L"ok" ||
+                response.rfind(L"ok ", 0) == 0 ||
+                response.rfind(L"status ", 0) == 0;
         }
         CloseHandle(pipe);
         return success ? 0 : 23;

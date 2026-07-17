@@ -7,6 +7,7 @@
 - Native 进入 `Reconciling` 时必须先冻结 Explorer 视图重绘和成员输入，再按 Shell identity 重施移除；不得以绘制跳过、透明覆盖、旧 ListView 索引或坐标停放伪造隐藏。
 - 视图重同步只能观察和修复当前 Explorer 视图；不得为了验证而调用桌面刷新，不得改写 `Fence.Items`、分区几何、排序、配置 revision 或真实文件。
 - 发生身份不完整、超时或 Native 异常时，必须结束屏障并 fail-open：隐藏对应代理、恢复 Explorer 可访问状态、保留成员配置，禁止出现两边都不可见的状态。
+- 升级过渡中若 Explorer 仍驻留旧版 `DesktopFenceTap`，可进入明确标记的 `Legacy` 兼容呈现：仅当旧协议完整确认 identity 数量时才显示代理，且不得把它当作带 `ViewEpoch` 的刷新租约；完成 Explorer 重启后必须切换回 `Ready`。协议不完整时优先恢复 Explorer 原图标，绝不先隐藏代理再猜测恢复结果。
 
 本文是根目录 `AGENTS.md` 授权的桌面分区模块正式规范，也是后续分区需求、缺陷修复、架构调整与验收的长期管理入口。
 
