@@ -15,8 +15,8 @@ public sealed class SchemaEightMigrationTests
         config.Fences[0].Items.Add(member);
 
         Assert.True(AppConfigMigrator.Migrate(config));
-        Assert.Equal(8, config.Version);
-        Assert.Equal("native-layout", config.NativeFenceEnhancementMode);
+        Assert.Equal(9, config.Version);
+        Assert.Equal("shell-proxy", config.NativeFenceEnhancementMode);
         Assert.Same(member, Assert.Single(config.Fences[0].Items));
         Assert.Equal(4, member.ManualOrder);
     }

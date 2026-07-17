@@ -107,7 +107,7 @@ public sealed class AppConfigMigratorTests
         var changed = AppConfigMigrator.Migrate(config);
 
         Assert.True(changed);
-        Assert.Equal(8, config.Version);
+        Assert.Equal(9, config.Version);
         Assert.False(config.HideNativeDesktopIcons);
         Assert.Equal(@"C:\Desktop\kept.txt", config.Fences[0].Items[0].ShellIdentity);
     }

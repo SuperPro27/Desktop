@@ -9,6 +9,22 @@ namespace DesktopBeautifier.Tests;
 public sealed class ItemImageLoadServiceTests
 {
     [Fact]
+    public void StillMatchesItem_UsesShellIdentityWhenPresent()
+    {
+        var item = new FenceItemConfig
+        {
+            Path = @"C:\Desktop\display-name.lnk",
+            ShellIdentity = @"C:\Users\Public\Desktop\display-name.lnk"
+        };
+        var request = new ItemImageLoadRequest(item, item.ShellIdentity, null, "grid");
+
+        Assert.True(request.StillMatchesItem());
+
+        item.ShellIdentity = @"C:\Users\Public\Desktop\renamed.lnk";
+        Assert.False(request.StillMatchesItem());
+    }
+
+    [Fact]
     public void CreateSchedule_LowResourceModeKeepsEveryRequestAndUsesSingleWorker()
     {
         var requests = Enumerable.Range(0, 40)

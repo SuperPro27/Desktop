@@ -6,7 +6,7 @@ namespace DesktopBeautifier.Tests;
 public sealed class FenceDragDataTests
 {
     [Fact]
-    public void CreateFenceItemData_DoesNotExposeFileDrop()
+    public void CreateFenceItemData_ExposesOriginalFileToExternalDropTargets()
     {
         var item = new FenceItemConfig
         {
@@ -18,7 +18,10 @@ public sealed class FenceDragDataTests
 
         var data = FenceDragData.CreateFenceItemData(item, "source");
 
-        Assert.False(data.GetDataPresent(System.Windows.DataFormats.FileDrop));
+        Assert.True(data.GetDataPresent(System.Windows.DataFormats.FileDrop));
+        Assert.Equal(
+            item.Path,
+            Assert.Single((string[])data.GetData(System.Windows.DataFormats.FileDrop)!));
         Assert.True(data.GetDataPresent(FenceDragData.SourceFenceIdFormat));
         Assert.True(data.GetDataPresent(FenceDragData.SourceItemIdFormat));
         Assert.True(FenceDragData.TryGetInternalPath(data, out var path));

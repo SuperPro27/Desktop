@@ -9,7 +9,17 @@ public sealed record ItemImageLoadRequest(
     FenceItemConfig Item,
     string Path,
     string? CoverImagePath,
-    string? ViewMode);
+    string? ViewMode)
+{
+    public bool StillMatchesItem()
+    {
+        var currentShellTarget = string.IsNullOrWhiteSpace(Item.ShellIdentity)
+            ? Item.Path
+            : Item.ShellIdentity;
+        return string.Equals(currentShellTarget, Path, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Item.CoverImagePath, CoverImagePath, StringComparison.OrdinalIgnoreCase);
+    }
+}
 
 public sealed class ItemImageLoadService : IDisposable
 {

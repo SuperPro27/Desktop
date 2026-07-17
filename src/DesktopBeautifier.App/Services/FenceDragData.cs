@@ -1,3 +1,4 @@
+using System.IO;
 using DesktopBeautifier.Models;
 
 namespace DesktopBeautifier.Services;
@@ -11,10 +12,15 @@ public static class FenceDragData
 
     public static System.Windows.DataObject CreateFenceItemData(FenceItemConfig item, string fenceId)
     {
+        var shellIdentity = string.IsNullOrWhiteSpace(item.ShellIdentity) ? item.Path : item.ShellIdentity;
         var data = new System.Windows.DataObject();
         data.SetData(SourceFenceIdFormat, fenceId);
         data.SetData(SourceItemIdFormat, item.Id);
-        data.SetData(SourcePathFormat, item.Path);
+        data.SetData(SourcePathFormat, shellIdentity ?? string.Empty);
+        if (!string.IsNullOrWhiteSpace(item.Path) && Path.IsPathFullyQualified(item.Path))
+        {
+            data.SetData(System.Windows.DataFormats.FileDrop, new[] { item.Path });
+        }
         return data;
     }
 

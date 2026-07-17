@@ -156,6 +156,25 @@ public sealed class MainViewModel
         return fence?.RemoveItem(itemId) == true;
     }
 
+    public bool TransferFenceItem(string sourceFenceId, string itemId, string targetFenceId)
+    {
+        var source = Fences.FirstOrDefault(fence => fence.Id == sourceFenceId);
+        var target = Fences.FirstOrDefault(fence => fence.Id == targetFenceId);
+        var sourceItem = source?.Items.FirstOrDefault(candidate => candidate.Id == itemId);
+        if (source is null || target is null || sourceItem is null || ReferenceEquals(source, target) ||
+            target.Items.Any(candidate => string.Equals(
+                NativeDesktopFenceLayoutService.ResolveIdentity(candidate),
+                NativeDesktopFenceLayoutService.ResolveIdentity(sourceItem),
+                StringComparison.OrdinalIgnoreCase)) ||
+            !source.TryRemoveItem(itemId, out var item) || item is null)
+        {
+            return false;
+        }
+
+        target.AddExistingItem(item);
+        return true;
+    }
+
     public bool MoveItemToDesktop(string fenceId, string itemId)
     {
         return MoveItemToDesktop(fenceId, itemId, null);

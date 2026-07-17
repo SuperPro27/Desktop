@@ -197,6 +197,16 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
+        if (TryGetDraggedFenceItem(e, out sourceFenceId, out sourceItemId) &&
+            Window.GetWindow(this) is MainWindow owner &&
+            owner.TransferFenceMember(sourceFenceId, sourceItemId, fence.Id))
+        {
+            fence.VisualState.Clear();
+            e.Effects = System.Windows.DragDropEffects.Move;
+            e.Handled = true;
+            return;
+        }
+
         var isInternalDrag = FenceDragData.TryGetInternalPath(e.Data, out var internalPath);
         var paths = e.Data.GetData(System.Windows.DataFormats.FileDrop) as string[] ??
             (isInternalDrag ? [internalPath] : null);
@@ -236,7 +246,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         {
             _suppressNextClick = true;
             _dragItem = null;
-            _launcher.Open(string.IsNullOrWhiteSpace(item.Path) ? item.ShellIdentity ?? string.Empty : item.Path);
+            _launcher.Open(string.IsNullOrWhiteSpace(item.ShellIdentity) ? item.Path : item.ShellIdentity);
             e.Handled = true;
             return;
         }

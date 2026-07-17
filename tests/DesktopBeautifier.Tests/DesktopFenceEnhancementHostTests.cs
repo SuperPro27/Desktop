@@ -83,4 +83,31 @@ public sealed class DesktopFenceEnhancementHostTests
             File.Delete(statePath + ".layout.tmp");
         }
     }
+
+    [Fact]
+    public void ShellProxy_WritesVersionedIdentitySetAndRejectsOldGeneration()
+    {
+        var statePath = Path.Combine(Path.GetTempPath(), $"fence-member-view-{Guid.NewGuid():N}.txt");
+        try
+        {
+            using var host = new DesktopFenceEnhancementHost("fake-host.exe", statePath, _ => true);
+            Assert.True(host.Start("shell-proxy"));
+
+            var state = new DesktopFenceMemberViewState(
+                12,
+                [@"C:\Desktop\b.txt", @"C:\Desktop\a.txt", @"C:\Desktop\A.txt"]);
+            var result = host.ApplyMembers(state);
+
+            Assert.True(result.Succeeded);
+            var lines = File.ReadAllLines(statePath + ".members");
+            Assert.Equal("V\t4\t12", lines[0]);
+            Assert.Equal(3, lines.Length);
+            Assert.False(host.ApplyMembers(state).Succeeded);
+        }
+        finally
+        {
+            File.Delete(statePath + ".members");
+            File.Delete(statePath + ".members.tmp");
+        }
+    }
 }

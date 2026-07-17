@@ -17,13 +17,14 @@ public interface IDesktopFenceEnhancementHost : IDisposable
     void Stop();
 }
 
-public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
+public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, IDesktopFenceMemberViewHost
 {
     private readonly string _hostPath;
     private readonly string _statePath;
     private readonly Func<IReadOnlyList<string>, bool> _run;
     private readonly Func<string, string?> _send;
     private long _lastAppliedGeneration;
+    private DesktopFenceMemberViewState? _lastMemberState;
 
     public DesktopFenceEnhancementHost()
         : this(
@@ -57,7 +58,8 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
         Stop();
         if (!string.Equals(mode, "experimental", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(mode, "on", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(mode, "native-layout", StringComparison.OrdinalIgnoreCase))
+            !string.Equals(mode, "native-layout", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(mode, "shell-proxy", StringComparison.OrdinalIgnoreCase))
         {
             LastError = null;
             return false;
@@ -71,6 +73,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
 
         IsActive = true;
         _lastAppliedGeneration = 0;
+        _lastMemberState = null;
         LastError = null;
         return true;
     }
@@ -86,6 +89,132 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
 
         LastError = null;
         return true;
+    }
+
+    public DesktopFenceMemberViewApplyResult ApplyMembers(DesktopFenceMemberViewState state)
+    {
+        if (!IsActive)
+        {
+            return DesktopFenceMemberViewApplyResult.Failure(
+                state.Generation,
+                state.NormalizedIdentities.Count,
+                "DesktopFenceTap 尚未启动。");
+        }
+
+        if (state.Generation <= _lastAppliedGeneration)
+        {
+            LastError = $"DesktopFenceTap 拒绝过期成员 generation={state.Generation}。";
+            return DesktopFenceMemberViewApplyResult.Failure(
+                state.Generation,
+                state.NormalizedIdentities.Count,
+                LastError);
+        }
+
+        try
+        {
+            var directory = Path.GetDirectoryName(_statePath);
+            if (!string.IsNullOrWhiteSpace(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            var membersPath = _statePath + ".members";
+            var temporaryPath = membersPath + ".tmp";
+            File.WriteAllLines(
+                temporaryPath,
+                DesktopFenceMemberViewStateSerializer.Serialize(state),
+                new UTF8Encoding(false));
+            File.Move(temporaryPath, membersPath, overwrite: true);
+            var reply = _send($"members {membersPath}");
+            if (reply is null)
+            {
+                LastError = "DesktopFenceTap 未返回成员视图事务结果。";
+                return DesktopFenceMemberViewApplyResult.Failure(
+                    state.Generation,
+                    state.NormalizedIdentities.Count,
+                    LastError);
+            }
+
+            if (reply == "ok")
+            {
+                reply = $"ok {state.Generation} {state.NormalizedIdentities.Count} " +
+                    $"{state.NormalizedIdentities.Count} {state.NormalizedIdentities.Count} 1";
+            }
+
+            var result = DesktopFenceMemberViewStateSerializer.ParseReply(reply, state);
+            if (result.Succeeded)
+            {
+                _lastAppliedGeneration = state.Generation;
+                _lastMemberState = new DesktopFenceMemberViewState(
+                    state.Generation,
+                    state.NormalizedIdentities);
+            }
+
+            LastError = result.Succeeded ? null : result.Error;
+            return result;
+        }
+        catch (Exception ex)
+        {
+            LastError = $"无法应用 DesktopFenceTap 成员视图事务：{ex.Message}";
+            return DesktopFenceMemberViewApplyResult.Failure(
+                state.Generation,
+                state.NormalizedIdentities.Count,
+                LastError);
+        }
+    }
+
+    public DesktopFenceMemberViewApplyResult Reconcile()
+    {
+        if (_lastMemberState is null)
+        {
+            return DesktopFenceMemberViewApplyResult.Failure(0, 0, "尚未提交成员集合。");
+        }
+
+        var reply = _send("reconcile");
+        if (reply is null)
+        {
+            LastError = "DesktopFenceTap 成员视图重同步失败。";
+            return DesktopFenceMemberViewApplyResult.Failure(
+                _lastMemberState.Generation,
+                _lastMemberState.NormalizedIdentities.Count,
+                LastError);
+        }
+
+        var result = DesktopFenceMemberViewStateSerializer.ParseReply(reply, _lastMemberState);
+        LastError = result.Succeeded ? null : result.Error;
+        return result;
+    }
+
+    public bool RestoreMember(string identity, NativeDesktopPoint position)
+    {
+        var normalized = NativeDesktopIdentity.Normalize(identity);
+        if (!IsActive || normalized.Length == 0 || _lastMemberState is null)
+        {
+            LastError = "无法恢复缺少有效 Shell identity 的分区成员。";
+            return false;
+        }
+
+        var encoded = DesktopFenceMemberViewStateSerializer.Encode(normalized);
+        var reply = _send($"restoremember {encoded} {position.X} {position.Y}");
+        if (!string.Equals(reply, "ok", StringComparison.OrdinalIgnoreCase))
+        {
+            LastError = reply ?? "DesktopFenceTap 未能恢复分区成员。";
+            return false;
+        }
+
+        _lastMemberState = new DesktopFenceMemberViewState(
+            _lastMemberState.Generation,
+            _lastMemberState.NormalizedIdentities
+                .Where(candidate => !string.Equals(candidate, normalized, StringComparison.OrdinalIgnoreCase))
+                .ToList());
+        LastError = null;
+        return true;
+    }
+
+    public void RestoreAll()
+    {
+        RestoreAllIcons();
+        _lastMemberState = null;
     }
 
     public bool ApplyHiddenMembers(IReadOnlyCollection<string> memberIdentities)
@@ -198,6 +327,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
         }
         IsActive = false;
         _lastAppliedGeneration = 0;
+        _lastMemberState = null;
     }
 
     public void Dispose()
@@ -284,7 +414,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
     }
 }
 
-public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhancementHost
+public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, IDesktopFenceMemberViewHost
 {
     public bool IsActive => false;
     public string? LastError { get; private set; }
@@ -307,6 +437,21 @@ public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhanceme
 
     public NativeFenceApplyResult ApplyMemberLayout(NativeFenceLayoutState state) =>
         NativeFenceApplyResult.Failure(state.Generation, state.PlacementCount, "DesktopFenceTap 不可用。");
+
+    public DesktopFenceMemberViewApplyResult ApplyMembers(DesktopFenceMemberViewState state) =>
+        DesktopFenceMemberViewApplyResult.Failure(
+            state.Generation,
+            state.NormalizedIdentities.Count,
+            "DesktopFenceTap 不可用。");
+
+    public DesktopFenceMemberViewApplyResult Reconcile() =>
+        DesktopFenceMemberViewApplyResult.Failure(0, 0, "DesktopFenceTap 不可用。");
+
+    public bool RestoreMember(string identity, NativeDesktopPoint position) => false;
+
+    public void RestoreAll()
+    {
+    }
 
     public void RestoreAllIcons()
     {

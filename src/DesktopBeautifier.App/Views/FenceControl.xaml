@@ -80,13 +80,31 @@
                     MouseLeftButtonDown="OnTitleMouseLeftButtonDown">
                 <Grid>
                     <TextBlock Text="{Binding Title}"
-                               Margin="10,0,40,0"
+                               Margin="10,0,66,0"
                                VerticalAlignment="Center"
                                Foreground="#F5FFFFFF"
                                FontSize="12"
                                FontWeight="SemiBold"
                                TextOptions.TextFormattingMode="Display"
                                TextOptions.TextRenderingMode="ClearType" />
+                    <TextBlock Text="&#x26A0;"
+                               ToolTip="{Binding MemberViewWarning}"
+                               HorizontalAlignment="Right"
+                               Margin="0,0,40,0"
+                               VerticalAlignment="Center"
+                               Foreground="#FFFFC857"
+                               FontSize="14">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Visible" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding MemberViewWarning}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                     <Button Content="&#x00D7;"
                             Style="{StaticResource ChromeButtonStyle}"
                             HorizontalAlignment="Right"

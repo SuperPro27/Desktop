@@ -1,21 +1,11 @@
-using System.Diagnostics;
-using System.IO;
-
 namespace DesktopBeautifier.Services;
 
 public sealed class FileLauncher
 {
+    private readonly IShellItemInteractionService _shellItems = new ShellItemInteractionService();
+
     public void Open(string path)
     {
-        if (!File.Exists(path) && !Directory.Exists(path))
-        {
-            return;
-        }
-
-        Process.Start(new ProcessStartInfo
-        {
-            FileName = path,
-            UseShellExecute = true
-        });
+        _ = _shellItems.InvokeDefault(path);
     }
 }

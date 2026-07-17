@@ -26,11 +26,29 @@ namespace
     std::mutex g_stateMutex;
     std::unordered_set<std::wstring> g_hiddenIdentities;
     std::unordered_set<int> g_hiddenIndexes;
+    std::unordered_map<std::wstring, int> g_fullViewIdentityIndexes;
+    std::unordered_set<int> g_removedOriginalIndexes;
+    int g_fullViewItemCount = 0;
+    std::unordered_map<std::wstring, POINT> g_originalMemberPositions;
     std::atomic<DWORD> g_ownerProcessId{0};
-    HMODULE g_selfReference = nullptr;
-    HANDLE g_unsubscribedEvent = nullptr;
     constexpr UINT_PTR kReapplyTimer = 0xDB51;
+    constexpr UINT_PTR kMemberOperationTimer = 0xDB52;
     bool g_applyingState = false;
+    long long g_memberGeneration = 0;
+    long long g_pendingMemberGeneration = 0;
+    std::unordered_set<std::wstring> g_pendingMemberIdentities;
+    bool g_pendingMemberIndexRebuild = false;
+    std::wstring g_memberReply = L"error";
+    std::wstring g_pendingRestoreIdentity;
+    POINT g_pendingRestorePosition{};
+    std::wstring g_restoreReply = L"error";
+    std::atomic<int> g_reconcileFailures{0};
+    std::atomic<bool> g_memberViewRebuildPending{false};
+    HANDLE g_memberOperationEvent = nullptr;
+    enum class MemberOperation { None, Apply, Restore };
+    std::atomic<MemberOperation> g_memberOperation{MemberOperation::None};
+    const long long g_explorerGeneration =
+        (static_cast<long long>(GetCurrentProcessId()) << 32) ^ static_cast<long long>(GetTickCount64());
 
     struct MemberPlacement
     {
@@ -324,6 +342,62 @@ namespace
         return true;
     }
 
+    bool ReadMemberState(
+        const std::wstring& path,
+        long long& generation,
+        std::unordered_set<std::wstring>& identities)
+    {
+        std::ifstream stream(path, std::ios::binary);
+        if (!stream) return false;
+        std::string bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
+        if (bytes.size() >= 3 && static_cast<unsigned char>(bytes[0]) == 0xEF &&
+            static_cast<unsigned char>(bytes[1]) == 0xBB && static_cast<unsigned char>(bytes[2]) == 0xBF)
+        {
+            bytes.erase(0, 3);
+        }
+        int length = MultiByteToWideChar(
+            CP_UTF8,
+            MB_ERR_INVALID_CHARS,
+            bytes.data(),
+            static_cast<int>(bytes.size()),
+            nullptr,
+            0);
+        if (length <= 0) return false;
+        std::wstring text(static_cast<size_t>(length), L'\0');
+        MultiByteToWideChar(
+            CP_UTF8,
+            MB_ERR_INVALID_CHARS,
+            bytes.data(),
+            static_cast<int>(bytes.size()),
+            text.data(),
+            length);
+
+        long long parsedGeneration = 0;
+        std::unordered_set<std::wstring> parsedIdentities;
+        std::wstringstream lines(text);
+        std::wstring line;
+        while (std::getline(lines, line))
+        {
+            if (!line.empty() && line.back() == L'\r') line.pop_back();
+            if (line.rfind(L"V\t4\t", 0) == 0)
+            {
+                parsedGeneration = _wtoi64(line.c_str() + 4);
+                continue;
+            }
+            if (line.rfind(L"I\t", 0) == 0)
+            {
+                std::wstring identity;
+                if (!DecodeBase64(line.substr(2), identity)) return false;
+                identity = Normalize(std::move(identity));
+                if (identity.empty() || !parsedIdentities.insert(std::move(identity)).second) return false;
+            }
+        }
+        if (parsedGeneration <= 0) return false;
+        generation = parsedGeneration;
+        identities = std::move(parsedIdentities);
+        return true;
+    }
+
     HRESULT GetDesktopShellView(IShellView** shellView)
     {
         *shellView = nullptr;
@@ -418,6 +492,29 @@ namespace
         const HRESULT result = shellView->Refresh();
         shellView->Release();
         return SUCCEEDED(result);
+    }
+
+    bool NotifyIdentityAvailable(const std::wstring& identity)
+    {
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        SFGAOF attributes = 0;
+        if (FAILED(SHParseDisplayName(identity.c_str(), nullptr, &pidl, 0, &attributes)) || !pidl)
+        {
+            return false;
+        }
+
+        SHChangeNotify(
+            SHCNE_CREATE,
+            SHCNF_IDLIST | SHCNF_FLUSH,
+            pidl,
+            nullptr);
+        CoTaskMemFree(pidl);
+        return true;
+    }
+
+    void NotifyIdentitiesAvailable(const std::unordered_set<std::wstring>& identities)
+    {
+        for (const auto& identity : identities) NotifyIdentityAvailable(identity);
     }
 
     bool ApplyMemberLayout(const LayoutState& layout, int& matched, int& positioned)
@@ -560,6 +657,9 @@ namespace
                 std::scoped_lock lock(g_stateMutex);
                 g_hiddenIdentities.clear();
                 g_hiddenIndexes.clear();
+                g_fullViewIdentityIndexes.clear();
+                g_removedOriginalIndexes.clear();
+                g_fullViewItemCount = 0;
                 g_appliedLayout = layout;
             }
             if (g_listView)
@@ -634,6 +734,56 @@ namespace
         return found;
     }
 
+    bool WaitForIdentitiesVisible(
+        const std::unordered_set<std::wstring>& identities,
+        DWORD timeoutMilliseconds)
+    {
+        const ULONGLONG deadline = GetTickCount64() + timeoutMilliseconds;
+        do
+        {
+            bool complete = true;
+            for (const auto& identity : identities)
+            {
+                POINT position{};
+                if (!TryGetMemberPosition(identity, position))
+                {
+                    complete = false;
+                    break;
+                }
+            }
+            if (complete) return true;
+            Sleep(25);
+        }
+        while (GetTickCount64() < deadline);
+        return false;
+    }
+
+    bool WaitForFullDesktopView(DWORD timeoutMilliseconds)
+    {
+        const ULONGLONG deadline = GetTickCount64() + timeoutMilliseconds;
+        do
+        {
+            g_listView = g_defView
+                ? FindWindowExW(g_defView, nullptr, L"SysListView32", nullptr)
+                : nullptr;
+            IFolderView* view = nullptr;
+            int fullCount = -1;
+            if (g_listView && SUCCEEDED(GetDesktopFolderView(&view)) && view)
+            {
+                if (SUCCEEDED(view->ItemCount(SVGIO_ALLVIEW, &fullCount)) &&
+                    ListView_GetItemCount(g_listView) == fullCount)
+                {
+                    view->Release();
+                    return true;
+                }
+                view->Release();
+            }
+            Sleep(25);
+        }
+        while (GetTickCount64() < deadline);
+        return false;
+    }
+
     std::wstring EncodeHexUtf8(const std::wstring& value)
     {
         int length = WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
@@ -682,6 +832,375 @@ namespace
         folder->Release();
         view->Release();
         return found;
+    }
+
+    std::wstring BuildMemberReply(
+        bool succeeded,
+        long long generation,
+        int requested,
+        int matched,
+        int removed,
+        const std::vector<std::wstring>& missing)
+    {
+        if (succeeded)
+        {
+            return L"ok " + std::to_wstring(generation) + L" " +
+                std::to_wstring(requested) + L" " + std::to_wstring(matched) + L" " +
+                std::to_wstring(removed) + L" " + std::to_wstring(g_explorerGeneration);
+        }
+
+        std::wstring reply = L"error members " + std::to_wstring(generation) + L" " +
+            std::to_wstring(requested) + L" " + std::to_wstring(matched) + L" " +
+            std::to_wstring(removed);
+        if (!missing.empty())
+        {
+            reply += L" missing";
+            for (const auto& identity : missing) reply += L" " + EncodeHexUtf8(identity);
+        }
+        return reply;
+    }
+
+    bool PositionDesktopIdentity(const std::wstring& requestedIdentity, POINT position)
+    {
+        IFolderView* view = nullptr;
+        if (FAILED(GetDesktopFolderView(&view)) || !view) return false;
+        IShellFolder* folder = nullptr;
+        if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder)
+        {
+            view->Release();
+            return false;
+        }
+
+        PITEMID_CHILD target = nullptr;
+        int count = 0;
+        if (SUCCEEDED(view->ItemCount(SVGIO_ALLVIEW, &count)))
+        {
+            for (int index = 0; index < count; ++index)
+            {
+                PITEMID_CHILD pidl = nullptr;
+                if (FAILED(view->Item(index, &pidl)) || !pidl) continue;
+                std::wstring identity;
+                if (TryGetIdentityForPidl(folder, pidl, identity) && identity == requestedIdentity)
+                {
+                    target = pidl;
+                    break;
+                }
+                CoTaskMemFree(pidl);
+            }
+        }
+
+        bool succeeded = false;
+        if (target)
+        {
+            PCUITEMID_CHILD items[] = { target };
+            POINT points[] = { position };
+            succeeded = SUCCEEDED(view->SelectAndPositionItems(1, items, points, SVSI_POSITIONITEM));
+            POINT actual{};
+            succeeded = succeeded && SUCCEEDED(view->GetItemPosition(target, &actual)) &&
+                std::abs(actual.x - position.x) <= 1 && std::abs(actual.y - position.y) <= 1;
+            CoTaskMemFree(target);
+        }
+        folder->Release();
+        view->Release();
+        return succeeded;
+    }
+
+    struct MemberViewTarget
+    {
+        int index = -1;
+        std::wstring identity;
+        PITEMID_CHILD pidl = nullptr;
+        POINT originalPosition{};
+        POINT parkingPosition{};
+    };
+
+    bool EnsureManualDesktopPositioning(IFolderView* view)
+    {
+        IFolderView2* view2 = nullptr;
+        if (FAILED(view->QueryInterface(IID_PPV_ARGS(&view2))) || !view2) return false;
+        if (!g_haveOriginalFolderFlags)
+        {
+            DWORD currentFlags = 0;
+            if (SUCCEEDED(view2->GetCurrentFolderFlags(&currentFlags)))
+            {
+                g_originalFolderFlags = static_cast<FOLDERFLAGS>(currentFlags);
+                g_haveOriginalFolderFlags = true;
+            }
+        }
+        const HRESULT result = view2->SetCurrentFolderFlags(
+            static_cast<FOLDERFLAGS>(FWF_AUTOARRANGE | FWF_SNAPTOGRID),
+            static_cast<FOLDERFLAGS>(0));
+        view2->Release();
+        return SUCCEEDED(result);
+    }
+
+    bool RestoreOriginalMemberPositions(const std::unordered_set<std::wstring>& identities)
+    {
+        if (identities.empty()) return true;
+        IFolderView* view = nullptr;
+        if (FAILED(GetDesktopFolderView(&view)) || !view) return false;
+        IShellFolder* folder = nullptr;
+        if (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder)
+        {
+            view->Release();
+            return false;
+        }
+
+        std::unordered_map<std::wstring, POINT> originalPositions;
+        {
+            std::scoped_lock lock(g_stateMutex);
+            originalPositions = g_originalMemberPositions;
+        }
+        POINT spacing{96, 96};
+        view->GetSpacing(&spacing);
+        std::vector<PCUITEMID_CHILD> pidls;
+        std::vector<PITEMID_CHILD> allocatedPidls;
+        std::vector<POINT> points;
+        std::vector<std::wstring> restoredIdentities;
+        int fallbackIndex = 0;
+        const LONG fallbackSpacingX = spacing.x > 48 ? spacing.x : 48;
+        const LONG fallbackSpacingY = spacing.y > 48 ? spacing.y : 48;
+        int count = 0;
+        if (SUCCEEDED(view->ItemCount(SVGIO_ALLVIEW, &count)))
+        {
+            for (int index = 0; index < count; ++index)
+            {
+                PITEMID_CHILD pidl = nullptr;
+                if (FAILED(view->Item(index, &pidl)) || !pidl) continue;
+                std::wstring identity;
+                if (!TryGetIdentityForPidl(folder, pidl, identity) || !identities.contains(identity))
+                {
+                    CoTaskMemFree(pidl);
+                    continue;
+                }
+                auto position = originalPositions.find(identity);
+                POINT target = position != originalPositions.end()
+                    ? position->second
+                    : POINT{
+                        12 + (fallbackIndex / 10) * fallbackSpacingX,
+                        12 + (fallbackIndex % 10) * fallbackSpacingY };
+                ++fallbackIndex;
+                allocatedPidls.push_back(pidl);
+                pidls.push_back(pidl);
+                points.push_back(target);
+                restoredIdentities.push_back(identity);
+            }
+        }
+
+        const bool succeeded = restoredIdentities.size() == identities.size() &&
+            EnsureManualDesktopPositioning(view) &&
+            SUCCEEDED(view->SelectAndPositionItems(
+                static_cast<UINT>(pidls.size()),
+                pidls.data(),
+                points.data(),
+                SVSI_POSITIONITEM));
+        for (auto pidl : allocatedPidls) CoTaskMemFree(pidl);
+        folder->Release();
+        view->Release();
+        if (succeeded)
+        {
+            std::scoped_lock lock(g_stateMutex);
+            for (const auto& identity : restoredIdentities)
+            {
+                g_originalMemberPositions.erase(identity);
+            }
+        }
+        return succeeded;
+    }
+
+    bool ApplyMemberViewState(
+        long long generation,
+        const std::unordered_set<std::wstring>& identities,
+        bool,
+        int& matched,
+        int& removed,
+        std::vector<std::wstring>& missing)
+    {
+        matched = 0;
+        removed = 0;
+        missing.clear();
+        if (generation < g_memberGeneration || !g_defView) return false;
+
+        std::unordered_set<std::wstring> identitiesToRestore;
+        {
+            std::scoped_lock lock(g_stateMutex);
+            for (const auto& previous : g_hiddenIdentities)
+            {
+                if (!identities.contains(previous)) identitiesToRestore.insert(previous);
+            }
+        }
+        g_applyingState = true;
+        if (g_listView) SendMessageW(g_listView, WM_SETREDRAW, FALSE, 0);
+
+        bool succeeded = RestoreOriginalMemberPositions(identitiesToRestore);
+        g_listView = g_defView ? FindWindowExW(g_defView, nullptr, L"SysListView32", nullptr) : nullptr;
+        if (!g_listView) succeeded = false;
+
+        IFolderView* view = nullptr;
+        IShellFolder* folder = nullptr;
+        std::vector<MemberViewTarget> targets;
+        if (succeeded && (FAILED(GetDesktopFolderView(&view)) || !view)) succeeded = false;
+        if (succeeded && (FAILED(view->GetFolder(IID_PPV_ARGS(&folder))) || !folder)) succeeded = false;
+        if (succeeded)
+        {
+            RECT client{};
+            if (!GetClientRect(g_listView, &client)) succeeded = false;
+            int count = 0;
+            if (succeeded && FAILED(view->ItemCount(SVGIO_ALLVIEW, &count))) succeeded = false;
+            for (int index = 0; succeeded && index < count; ++index)
+            {
+                PITEMID_CHILD pidl = nullptr;
+                if (FAILED(view->Item(index, &pidl)) || !pidl) continue;
+                std::wstring identity;
+                if (!TryGetIdentityForPidl(folder, pidl, identity) || !identities.contains(identity))
+                {
+                    CoTaskMemFree(pidl);
+                    continue;
+                }
+                POINT original{};
+                if (FAILED(view->GetItemPosition(pidl, &original)))
+                {
+                    CoTaskMemFree(pidl);
+                    succeeded = false;
+                    break;
+                }
+                targets.push_back({ index, identity, pidl, original, {} });
+            }
+            matched = static_cast<int>(targets.size());
+            if (succeeded && targets.size() != identities.size())
+            {
+                std::unordered_set<std::wstring> found;
+                for (const auto& target : targets) found.insert(target.identity);
+                for (const auto& identity : identities)
+                {
+                    if (!found.contains(identity)) missing.push_back(identity);
+                }
+                succeeded = false;
+            }
+            std::sort(targets.begin(), targets.end(), [](const auto& left, const auto& right)
+            {
+                return left.identity < right.identity;
+            });
+            for (size_t index = 0; index < targets.size(); ++index)
+            {
+                targets[index].parkingPosition = {
+                    client.right + 4096 + static_cast<LONG>(index * 4),
+                    client.bottom + 4096 + static_cast<LONG>(index * 4) };
+            }
+        }
+
+        if (succeeded)
+        {
+            std::vector<PCUITEMID_CHILD> pidls;
+            std::vector<POINT> points;
+            for (const auto& target : targets)
+            {
+                pidls.push_back(target.pidl);
+                points.push_back(target.parkingPosition);
+            }
+            succeeded = EnsureManualDesktopPositioning(view) &&
+                SUCCEEDED(view->SelectAndPositionItems(
+                    static_cast<UINT>(pidls.size()),
+                    pidls.data(),
+                    points.data(),
+                    SVSI_POSITIONITEM));
+            if (succeeded)
+            {
+                for (const auto& target : targets)
+                {
+                    POINT actual{};
+                    if (FAILED(view->GetItemPosition(target.pidl, &actual)) ||
+                        std::abs(actual.x - target.parkingPosition.x) > 2 ||
+                        std::abs(actual.y - target.parkingPosition.y) > 2)
+                    {
+                        succeeded = false;
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (succeeded)
+        {
+            removed = static_cast<int>(identities.size());
+            std::scoped_lock lock(g_stateMutex);
+            g_hiddenIdentities = identities;
+            g_hiddenIndexes.clear();
+            for (const auto& target : targets)
+            {
+                g_hiddenIndexes.insert(target.index);
+                if (!g_originalMemberPositions.contains(target.identity))
+                {
+                    g_originalMemberPositions.emplace(target.identity, target.originalPosition);
+                }
+            }
+            g_fullViewIdentityIndexes.clear();
+            g_removedOriginalIndexes.clear();
+            g_fullViewItemCount = 0;
+            g_memberGeneration = generation;
+            g_appliedLayout = {};
+        }
+        else
+        {
+            if (view && !targets.empty())
+            {
+                std::vector<PCUITEMID_CHILD> pidls;
+                std::vector<POINT> points;
+                for (const auto& target : targets)
+                {
+                    pidls.push_back(target.pidl);
+                    points.push_back(target.originalPosition);
+                }
+                view->SelectAndPositionItems(
+                    static_cast<UINT>(pidls.size()), pidls.data(), points.data(), SVSI_POSITIONITEM);
+            }
+            std::scoped_lock lock(g_stateMutex);
+            g_hiddenIdentities.clear();
+            g_hiddenIndexes.clear();
+            g_fullViewIdentityIndexes.clear();
+            g_removedOriginalIndexes.clear();
+            g_fullViewItemCount = 0;
+            g_memberGeneration = 0;
+        }
+
+        for (auto& target : targets)
+        {
+            if (target.pidl) CoTaskMemFree(target.pidl);
+        }
+        if (folder) folder->Release();
+        if (view) view->Release();
+
+        g_listView = g_defView ? FindWindowExW(g_defView, nullptr, L"SysListView32", nullptr) : nullptr;
+        if (g_listView)
+        {
+            SendMessageW(g_listView, WM_SETREDRAW, TRUE, 0);
+            RedrawWindow(
+                g_listView,
+                nullptr,
+                nullptr,
+                RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN | RDW_UPDATENOW);
+        }
+        g_applyingState = false;
+        return succeeded;
+    }
+
+    void SuppressInsertedMember(int index)
+    {
+        if (index < 0 || g_hiddenIdentities.empty()) return;
+        IFolderView* view = nullptr;
+        if (FAILED(GetDesktopFolderView(&view)) || !view) return;
+        IShellFolder* folder = nullptr;
+        if (SUCCEEDED(view->GetFolder(IID_PPV_ARGS(&folder))) && folder)
+        {
+            std::wstring identity;
+            if (TryGetIdentityAt(view, folder, index, identity) && g_hiddenIdentities.contains(identity))
+            {
+                std::scoped_lock lock(g_stateMutex);
+                g_hiddenIndexes.insert(index);
+            }
+            folder->Release();
+        }
+        view->Release();
     }
 
     bool RebuildHiddenIndexes()
@@ -792,6 +1311,16 @@ namespace
 
         const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
         if (!g_applyingState &&
+            (message == LVM_INSERTITEMA || message == LVM_INSERTITEMW ||
+             message == LVM_DELETEALLITEMS || message == LVM_SETITEMCOUNT))
+        {
+            // Explorer 的异步刷新并不保证所有视图重建都转换为父窗口的
+            // LVN_INSERTITEM 通知，因此直接在 ListView 边界合并一次重同步。
+            g_memberViewRebuildPending.store(true);
+            KillTimer(g_defView, kReapplyTimer);
+            SetTimer(g_defView, kReapplyTimer, 180, nullptr);
+        }
+        if (!g_applyingState &&
             (message == WM_SIZE || message == WM_DISPLAYCHANGE))
         {
             KillTimer(g_defView, kReapplyTimer);
@@ -813,20 +1342,163 @@ namespace
             if (wParam == 1)
             {
                 KillTimer(window, kReapplyTimer);
+                KillTimer(window, kMemberOperationTimer);
+                std::unordered_set<std::wstring> restored;
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    restored = g_hiddenIdentities;
+                }
+                g_applyingState = true;
+                if (g_listView) SendMessageW(g_listView, WM_SETREDRAW, FALSE, 0);
+                RestoreOriginalMemberPositions(restored);
                 {
                     std::scoped_lock lock(g_stateMutex);
                     g_hiddenIdentities.clear();
+                    g_hiddenIndexes.clear();
+                    g_fullViewIdentityIndexes.clear();
+                    g_removedOriginalIndexes.clear();
+                    g_fullViewItemCount = 0;
+                    g_memberGeneration = 0;
+                    g_reconcileFailures.store(0);
                 }
-                ApplyHiddenState(true);
                 if (g_listView)
                 {
-                    RemoveWindowSubclass(g_listView, ListViewSubclassProc, 2);
+                    SendMessageW(g_listView, WM_SETREDRAW, TRUE, 0);
+                    RedrawWindow(g_listView, nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
                 }
-                RemoveWindowSubclass(window, DefViewSubclassProc, 1);
-                if (g_unsubscribedEvent)
+                g_applyingState = false;
+                return 0;
+            }
+
+            if (wParam == 4)
+            {
+                long long generation = 0;
+                std::unordered_set<std::wstring> identities;
+                bool rebuildIdentityIndex = false;
                 {
-                    SetEvent(g_unsubscribedEvent);
+                    std::scoped_lock lock(g_stateMutex);
+                    generation = g_pendingMemberGeneration;
+                    identities = g_pendingMemberIdentities;
+                    rebuildIdentityIndex = g_pendingMemberIndexRebuild;
                 }
+                int matched = 0;
+                int removed = 0;
+                std::vector<std::wstring> missing;
+                const bool succeeded = ApplyMemberViewState(
+                    generation,
+                    identities,
+                    rebuildIdentityIndex,
+                    matched,
+                    removed,
+                    missing);
+                g_reconcileFailures.store(succeeded ? 0 : 1);
+                g_memberReply = BuildMemberReply(
+                    succeeded,
+                    generation,
+                    static_cast<int>(identities.size()),
+                    matched,
+                    removed,
+                    missing);
+                if (g_memberOperationEvent) SetEvent(g_memberOperationEvent);
+                return succeeded ? 1 : 0;
+            }
+
+            if (wParam == 5)
+            {
+                long long generation = 0;
+                std::unordered_set<std::wstring> identities;
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    generation = g_memberGeneration;
+                    identities = g_hiddenIdentities;
+                }
+                int matched = 0;
+                int removed = 0;
+                std::vector<std::wstring> missing;
+                const bool succeeded = ApplyMemberViewState(
+                    generation,
+                    identities,
+                    false,
+                    matched,
+                    removed,
+                    missing);
+                g_reconcileFailures.store(succeeded ? 0 : g_reconcileFailures.load() + 1);
+                g_memberReply = BuildMemberReply(
+                    succeeded,
+                    generation,
+                    static_cast<int>(identities.size()),
+                    matched,
+                    removed,
+                    missing);
+                return succeeded ? 1 : 0;
+            }
+
+            if (wParam == 6)
+            {
+                std::unordered_set<std::wstring> previous;
+                long long generation = 0;
+                std::wstring identity;
+                POINT position{};
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    previous = g_hiddenIdentities;
+                    generation = g_memberGeneration;
+                    identity = g_pendingRestoreIdentity;
+                    position = g_pendingRestorePosition;
+                }
+                auto remaining = previous;
+                const bool wasMember = remaining.erase(identity) == 1;
+                if (!wasMember)
+                {
+                    g_restoreReply = L"error restoremember identity";
+                    if (g_memberOperationEvent) SetEvent(g_memberOperationEvent);
+                    return 0;
+                }
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    g_pendingMemberGeneration = generation;
+                    g_pendingMemberIdentities = remaining;
+                }
+                int matched = 0;
+                int removed = 0;
+                std::vector<std::wstring> missing;
+                bool succeeded = ApplyMemberViewState(
+                    generation,
+                    remaining,
+                    true,
+                    matched,
+                    removed,
+                    missing);
+                succeeded = succeeded && PositionDesktopIdentity(identity, position);
+                if (succeeded)
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    g_originalMemberPositions.erase(identity);
+                }
+                if (!succeeded)
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    g_hiddenIdentities.clear();
+                    g_hiddenIndexes.clear();
+                    g_fullViewIdentityIndexes.clear();
+                    g_removedOriginalIndexes.clear();
+                    g_fullViewItemCount = 0;
+                    g_memberGeneration = 0;
+                }
+                g_restoreReply = succeeded ? L"ok" : L"error restoremember";
+                if (g_memberOperationEvent) SetEvent(g_memberOperationEvent);
+                return succeeded ? 1 : 0;
+            }
+
+            if (wParam == 7)
+            {
+                // 刷新前取消旧状态遗留的重同步。否则旧定时器可能在完整视图
+                // 刚恢复后抢先删除成员，使随后的新事务读取到过期索引表。
+                KillTimer(window, kReapplyTimer);
+                KillTimer(window, kMemberOperationTimer);
+                g_memberViewRebuildPending.store(false);
+                g_applyingState = true;
+                if (g_listView) SendMessageW(g_listView, WM_SETREDRAW, FALSE, 0);
                 return 0;
             }
 
@@ -857,21 +1529,93 @@ namespace
         if (message == WM_TIMER && wParam == kReapplyTimer)
         {
             KillTimer(window, kReapplyTimer);
-            LayoutState layout;
+            if (g_applyingState) return 0;
+            const bool rebuildIdentityIndex = g_memberViewRebuildPending.exchange(false);
+            long long generation = 0;
+            std::unordered_set<std::wstring> identities;
             {
                 std::scoped_lock lock(g_stateMutex);
-                layout = g_appliedLayout;
+                generation = g_memberGeneration;
+                identities = g_hiddenIdentities;
             }
-            if (layout.generation > 0)
+            if (generation > 0 && !identities.empty())
             {
                 int matched = 0;
-                int positioned = 0;
-                ApplyMemberLayout(layout, matched, positioned);
+                int removed = 0;
+                std::vector<std::wstring> missing;
+                const bool succeeded = ApplyMemberViewState(
+                    generation,
+                    identities,
+                    rebuildIdentityIndex,
+                    matched,
+                    removed,
+                    missing);
+                g_reconcileFailures.store(succeeded ? 0 : g_reconcileFailures.load() + 1);
+            }
+            return 0;
+        }
+
+        if (message == WM_TIMER && wParam == kMemberOperationTimer)
+        {
+            KillTimer(window, kMemberOperationTimer);
+            if (g_applyingState) return 0;
+            long long generation = 0;
+            std::unordered_set<std::wstring> identities;
+            {
+                std::scoped_lock lock(g_stateMutex);
+                generation = g_pendingMemberGeneration;
+                identities = g_pendingMemberIdentities;
+            }
+            int matched = 0;
+            int removed = 0;
+            std::vector<std::wstring> missing;
+            bool succeeded = ApplyMemberViewState(
+                generation,
+                identities,
+                false,
+                matched,
+                removed,
+                missing);
+            if (g_memberOperation.load() == MemberOperation::Restore)
+            {
+                std::wstring identity;
+                POINT position{};
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    identity = g_pendingRestoreIdentity;
+                    position = g_pendingRestorePosition;
+                }
+                succeeded = succeeded && PositionDesktopIdentity(identity, position);
+                if (succeeded)
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    g_originalMemberPositions.erase(identity);
+                }
+                if (!succeeded)
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    g_hiddenIdentities.clear();
+                    g_hiddenIndexes.clear();
+                    g_fullViewIdentityIndexes.clear();
+                    g_removedOriginalIndexes.clear();
+                    g_fullViewItemCount = 0;
+                    g_memberGeneration = 0;
+                }
+                g_restoreReply = succeeded ? L"ok" : L"error restoremember";
             }
             else
             {
-                ApplyHiddenState(false);
+                g_memberReply = BuildMemberReply(
+                    succeeded,
+                    generation,
+                    static_cast<int>(identities.size()),
+                    matched,
+                    removed,
+                    missing);
             }
+            g_memberOperation.store(MemberOperation::None);
+            g_reconcileFailures.store(succeeded ? 0 : g_reconcileFailures.load() + 1);
+            if (g_memberOperationEvent) SetEvent(g_memberOperationEvent);
             return 0;
         }
 
@@ -900,8 +1644,18 @@ namespace
             if (header->hwndFrom == g_listView &&
                 (header->code == LVN_INSERTITEM || header->code == LVN_DELETEALLITEMS))
             {
+                g_memberViewRebuildPending.store(true);
+                if (header->code == LVN_INSERTITEM)
+                {
+                    SuppressInsertedMember(reinterpret_cast<NMLISTVIEW*>(lParam)->iItem);
+                }
+                else
+                {
+                    std::scoped_lock lock(g_stateMutex);
+                    g_hiddenIndexes.clear();
+                }
                 KillTimer(window, kReapplyTimer);
-                SetTimer(window, kReapplyTimer, 180, nullptr);
+                SetTimer(window, kReapplyTimer, 120, nullptr);
             }
         }
 
@@ -924,19 +1678,21 @@ namespace
             return;
         }
 
-        {
-            std::scoped_lock lock(g_stateMutex);
-            g_hiddenIdentities.clear();
-        }
-
         const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        RestoreNativeLayoutState();
-        if (SUCCEEDED(comResult)) CoUninitialize();
-
         if (g_defView)
         {
-            PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 2, 0);
+            std::unordered_set<std::wstring> restoredIdentities;
+            {
+                std::scoped_lock lock(g_stateMutex);
+                restoredIdentities = g_hiddenIdentities;
+            }
+            SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
+            RefreshDesktopView();
+            WaitForIdentitiesVisible(restoredIdentities, 3000);
+            SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
+            RestoreNativeLayoutState();
         }
+        if (SUCCEEDED(comResult)) CoUninitialize();
     }
 
     DWORD WINAPI PipeThread(void*)
@@ -986,6 +1742,113 @@ namespace
                             }
                             SendMessageW(g_defView, kDesktopFenceTapApplyMessage, requiresRefresh ? 2 : 0, 0);
                             reply = L"ok";
+                        }
+                    }
+                    else if (command.rfind(L"members ", 0) == 0)
+                    {
+                        long long generation = 0;
+                        std::unordered_set<std::wstring> identities;
+                        if (ReadMemberState(command.substr(8), generation, identities))
+                        {
+                            bool requiresRefresh = false;
+                            std::unordered_set<std::wstring> pendingIdentities;
+                            {
+                                std::scoped_lock lock(g_stateMutex);
+                                const bool restoresExistingMember = std::any_of(
+                                    g_hiddenIdentities.begin(),
+                                    g_hiddenIdentities.end(),
+                                    [&identities](const std::wstring& identity)
+                                    {
+                                        return !identities.contains(identity);
+                                    });
+                                const bool containsUnmappedMember = std::any_of(
+                                    identities.begin(),
+                                    identities.end(),
+                                    [](const std::wstring& identity)
+                                    {
+                                        return !g_fullViewIdentityIndexes.contains(identity);
+                                    });
+                                requiresRefresh = !g_hiddenIdentities.empty() &&
+                                    (restoresExistingMember || containsUnmappedMember);
+                                g_pendingMemberGeneration = generation;
+                                g_pendingMemberIdentities = std::move(identities);
+                                g_pendingMemberIndexRebuild = g_hiddenIdentities.empty() || requiresRefresh;
+                                pendingIdentities = g_pendingMemberIdentities;
+                            }
+                            if (requiresRefresh)
+                            {
+                                SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
+                                requiresRefresh = RefreshDesktopView() &&
+                                    WaitForFullDesktopView(3000) &&
+                                    WaitForIdentitiesVisible(pendingIdentities, 3000);
+                            }
+                            if (!requiresRefresh && g_applyingState)
+                            {
+                                SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
+                                reply = L"error members refresh timeout";
+                            }
+                            else
+                            {
+                                ResetEvent(g_memberOperationEvent);
+                                PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 4, 0);
+                                reply = WaitForSingleObject(g_memberOperationEvent, 5000) == WAIT_OBJECT_0
+                                    ? g_memberReply
+                                    : L"error timeout members";
+                            }
+                        }
+                        else
+                        {
+                            reply = L"error parse members";
+                        }
+                    }
+                    else if (command == L"reconcile")
+                    {
+                        std::unordered_set<std::wstring> pendingIdentities;
+                        {
+                            std::scoped_lock lock(g_stateMutex);
+                            g_pendingMemberGeneration = g_memberGeneration;
+                            g_pendingMemberIdentities = g_hiddenIdentities;
+                            g_pendingMemberIndexRebuild = true;
+                            pendingIdentities = g_pendingMemberIdentities;
+                        }
+                        SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
+                        if (!RefreshDesktopView() ||
+                            !WaitForFullDesktopView(3000) ||
+                            !WaitForIdentitiesVisible(pendingIdentities, 3000))
+                        {
+                            SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
+                            reply = L"error reconcile refresh timeout";
+                        }
+                        else
+                        {
+                            ResetEvent(g_memberOperationEvent);
+                            PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 4, 0);
+                            reply = WaitForSingleObject(g_memberOperationEvent, 5000) == WAIT_OBJECT_0
+                                ? g_memberReply
+                                : L"error timeout reconcile";
+                        }
+                    }
+                    else if (command.rfind(L"restoremember ", 0) == 0)
+                    {
+                        std::wistringstream fields(command.substr(14));
+                        std::wstring encodedIdentity;
+                        int x = 0;
+                        int y = 0;
+                        std::wstring identity;
+                        if (fields >> encodedIdentity >> x >> y && DecodeBase64(encodedIdentity, identity))
+                        {
+                            {
+                                std::scoped_lock lock(g_stateMutex);
+                                g_pendingRestoreIdentity = Normalize(std::move(identity));
+                                g_pendingRestorePosition = { x, y };
+                            }
+                            SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
+                            RefreshDesktopView();
+                            ResetEvent(g_memberOperationEvent);
+                            PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 6, 0);
+                            reply = WaitForSingleObject(g_memberOperationEvent, 5000) == WAIT_OBJECT_0
+                                ? g_restoreReply
+                                : L"error timeout restoremember";
                         }
                     }
                     else if (command.rfind(L"layout ", 0) == 0)
@@ -1039,26 +1902,35 @@ namespace
                     }
                     else if (command == L"restore")
                     {
+                        std::unordered_set<std::wstring> restoredIdentities;
                         {
                             std::scoped_lock lock(g_stateMutex);
-                            g_hiddenIdentities.clear();
+                            restoredIdentities = g_hiddenIdentities;
                         }
+                        SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
+                        const bool refreshed = RefreshDesktopView() &&
+                            WaitForIdentitiesVisible(restoredIdentities, 3000);
+                        SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
                         RestoreNativeLayoutState();
-                        SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 2, 0);
-                        reply = L"ok";
+                        reply = refreshed ? L"ok" : L"error restore timeout";
                     }
                     else if (command == L"status")
                     {
-                        reply = L"ok";
+                        reply = g_reconcileFailures.load() == 0 ? L"ok" : L"error reconcile";
                     }
                     else if (command == L"stop")
                     {
-                        RestoreNativeLayoutState();
-                        ResetEvent(g_unsubscribedEvent);
+                        std::unordered_set<std::wstring> restoredIdentities;
+                        {
+                            std::scoped_lock lock(g_stateMutex);
+                            restoredIdentities = g_hiddenIdentities;
+                        }
+                        SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
+                        const bool refreshed = RefreshDesktopView() &&
+                            WaitForIdentitiesVisible(restoredIdentities, 3000);
                         SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
-                        reply = WaitForSingleObject(g_unsubscribedEvent, 3000) == WAIT_OBJECT_0
-                            ? L"ok"
-                            : L"error";
+                        RestoreNativeLayoutState();
+                        reply = refreshed ? L"ok" : L"error stop restore";
                     }
                     else if (command.rfind(L"watchpid ", 0) == 0)
                     {
@@ -1085,24 +1957,17 @@ namespace
             FlushFileBuffers(pipe);
             DisconnectNamedPipe(pipe);
             CloseHandle(pipe);
-            if (reply == L"ok" && connected && g_unsubscribedEvent &&
-                WaitForSingleObject(g_unsubscribedEvent, 0) == WAIT_OBJECT_0)
-            {
-                CloseHandle(g_unsubscribedEvent);
-                g_unsubscribedEvent = nullptr;
-                if (SUCCEEDED(comResult)) CoUninitialize();
-                FreeLibraryAndExitThread(g_selfReference, 0);
-            }
         }
     }
 
     void Initialize()
     {
-        g_unsubscribedEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        g_memberOperationEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        HMODULE pinnedModule = nullptr;
         GetModuleHandleExW(
-            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
             reinterpret_cast<LPCWSTR>(&g_module),
-            &g_selfReference);
+            &pinnedModule);
         g_defView = FindDesktopDefView();
         g_listView = g_defView ? FindWindowExW(g_defView, nullptr, L"SysListView32", nullptr) : nullptr;
         if (!g_defView || !g_listView ||

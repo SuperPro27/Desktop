@@ -20,8 +20,8 @@ $defFile = Join-Path $root 'DesktopFenceTap.def'
 $hostSource = Join-Path $root 'DesktopFenceTapHost.cpp'
 $hostOutput = Join-Path $out 'DesktopFenceTapHost.exe'
 
-cl.exe /nologo /std:c++20 /EHsc /DUNICODE /D_UNICODE /LD $dllSource /Fe:$dllOutput /link /DEF:$defFile user32.lib ole32.lib oleaut32.lib shell32.lib shlwapi.lib comctl32.lib
+cl.exe /nologo /utf-8 /std:c++20 /EHsc /DUNICODE /D_UNICODE /LD $dllSource /Fe:$dllOutput /link /DEF:$defFile user32.lib ole32.lib oleaut32.lib shell32.lib shlwapi.lib comctl32.lib
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-cl.exe /nologo /std:c++20 /EHsc /DUNICODE /D_UNICODE $hostSource /Fe:$hostOutput /link user32.lib
+cl.exe /nologo /utf-8 /std:c++20 /EHsc /DUNICODE /D_UNICODE $hostSource /Fe:$hostOutput /link user32.lib
 exit $LASTEXITCODE

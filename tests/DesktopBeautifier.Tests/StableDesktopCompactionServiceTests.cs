@@ -6,6 +6,32 @@ namespace DesktopBeautifier.Tests;
 public sealed class StableDesktopCompactionServiceTests
 {
     [Fact]
+    public void FindVisibleMemberPositions_ExcludesParkedMembersOutsideAllMonitors()
+    {
+        var config = AppConfig.CreateDefault();
+        config.Fences[0].Items.Add(new FenceItemConfig { ShellIdentity = "visible" });
+        config.Fences[0].Items.Add(new FenceItemConfig { ShellIdentity = "parked" });
+        var snapshot = new NativeDesktopSnapshot(
+            [
+                new NativeDesktopItem("visible", "visible", new NativeDesktopPoint(80, 80)),
+                new NativeDesktopItem("parked", "parked", new NativeDesktopPoint(9000, 9000)),
+                new NativeDesktopItem("loose", "loose", new NativeDesktopPoint(160, 80))
+            ],
+            new NativeDesktopPoint(80, 80),
+            new NativeDesktopPoint(0, 0),
+            false);
+        var desktop = MonitorLayoutService.CreateLayout(
+            [new MonitorWorkArea("primary", true, 0, 0, 1920, 1080)]);
+
+        var positions = StableDesktopCompactionService.FindVisibleMemberPositions(
+            config,
+            snapshot,
+            desktop);
+
+        Assert.Equal([new NativeDesktopPoint(80, 80)], positions);
+    }
+
+    [Fact]
     public void VacatedMemberSlot_ShiftsFollowingLooseItemsForward()
     {
         var config = AppConfig.CreateDefault();

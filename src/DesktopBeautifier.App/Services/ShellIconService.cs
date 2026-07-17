@@ -12,6 +12,7 @@ public sealed class ShellIconService
     private const uint ShgfiLargeIcon = 0x000000000;
     private const uint ShgfiSysIconIndex = 0x000004000;
     private const uint ShgfiUseFileAttributes = 0x000000010;
+    private const uint ShgfiPidl = 0x000000008;
     private const uint FileAttributeNormal = 0x00000080;
     private const uint FileAttributeDirectory = 0x00000010;
     private const int ShilLarge = 0x0;
@@ -29,6 +30,12 @@ public sealed class ShellIconService
         if (string.IsNullOrWhiteSpace(path))
         {
             return null;
+        }
+
+        if (!File.Exists(path) && !Directory.Exists(path))
+        {
+            var parsingIcon = TryExtractFromParsingIdentity(path);
+            if (parsingIcon is not null) return parsingIcon;
         }
 
         var iconSourcePath = ResolveIconSourcePath(path);
@@ -66,6 +73,46 @@ public sealed class ShellIconService
         finally
         {
             DestroyIcon(info.IconHandle);
+        }
+    }
+
+    private static Icon? TryExtractFromParsingIdentity(string parsingIdentity)
+    {
+        var pidl = IntPtr.Zero;
+        try
+        {
+            var attributes = 0u;
+            if (SHParseDisplayName(parsingIdentity, IntPtr.Zero, out pidl, 0, out attributes) != 0 ||
+                pidl == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            var info = new ShFileInfo();
+            var result = SHGetFileInfo(
+                pidl,
+                0,
+                ref info,
+                (uint)Marshal.SizeOf<ShFileInfo>(),
+                ShgfiPidl | ShgfiIcon | ShgfiLargeIcon);
+            if (result == IntPtr.Zero || info.IconHandle == IntPtr.Zero) return null;
+            try
+            {
+                using var icon = Icon.FromHandle(info.IconHandle);
+                return (Icon)icon.Clone();
+            }
+            finally
+            {
+                DestroyIcon(info.IconHandle);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (pidl != IntPtr.Zero) Marshal.FreeCoTaskMem(pidl);
         }
     }
 
@@ -213,6 +260,22 @@ public sealed class ShellIconService
         ref ShFileInfo fileInfo,
         uint fileInfoSize,
         uint flags);
+
+    [DllImport("shell32.dll", EntryPoint = "SHGetFileInfoW", CharSet = CharSet.Unicode)]
+    private static extern IntPtr SHGetFileInfo(
+        IntPtr pidl,
+        uint fileAttributes,
+        ref ShFileInfo fileInfo,
+        uint fileInfoSize,
+        uint flags);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    private static extern int SHParseDisplayName(
+        string pszName,
+        IntPtr pbc,
+        out IntPtr ppidl,
+        uint sfgaoIn,
+        out uint psfgaoOut);
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool DestroyIcon(IntPtr iconHandle);

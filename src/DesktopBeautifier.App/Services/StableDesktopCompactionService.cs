@@ -4,6 +4,26 @@ namespace DesktopBeautifier.Services;
 
 public static class StableDesktopCompactionService
 {
+    public static IReadOnlyList<NativeDesktopPoint> FindVisibleMemberPositions(
+        AppConfig config,
+        NativeDesktopSnapshot snapshot,
+        DesktopLayout desktopLayout)
+    {
+        var memberIdentities = config.Fences
+            .SelectMany(fence => fence.Items)
+            .Select(NativeDesktopFenceLayoutService.ResolveIdentity)
+            .Where(identity => identity.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return snapshot.Items
+            .Where(item => memberIdentities.Contains(
+                NativeDesktopIdentity.Normalize(item.ShellIdentity)))
+            .Where(item => desktopLayout.WorkAreas.Any(monitor =>
+                IsOnMonitor(item.Position, snapshot, monitor)))
+            .Select(item => item.Position)
+            .Distinct()
+            .ToList();
+    }
+
     public static IReadOnlyDictionary<string, NativeDesktopPoint> CreateMoves(
         AppConfig config,
         NativeDesktopSnapshot snapshot,

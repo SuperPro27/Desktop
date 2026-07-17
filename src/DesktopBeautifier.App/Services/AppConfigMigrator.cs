@@ -4,7 +4,7 @@ namespace DesktopBeautifier.Services;
 
 public static class AppConfigMigrator
 {
-    public const int CurrentVersion = 8;
+    public const int CurrentVersion = 9;
 
     public static bool Migrate(AppConfig config)
     {
@@ -92,6 +92,13 @@ public static class AppConfigMigrator
         {
             config.NativeFenceEnhancementMode = "native-layout";
             config.Version = 8;
+            changed = true;
+        }
+
+        if (config.Version < 9)
+        {
+            config.NativeFenceEnhancementMode = "shell-proxy";
+            config.Version = 9;
             changed = true;
         }
 

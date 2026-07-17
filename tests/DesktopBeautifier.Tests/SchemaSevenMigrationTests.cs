@@ -15,7 +15,7 @@ public sealed class SchemaSevenMigrationTests
         var changed = AppConfigMigrator.Migrate(config);
 
         Assert.True(changed);
-        Assert.Equal(8, config.Version);
-        Assert.Equal("native-layout", config.NativeFenceEnhancementMode);
+        Assert.Equal(9, config.Version);
+        Assert.Equal("shell-proxy", config.NativeFenceEnhancementMode);
     }
 }

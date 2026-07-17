@@ -44,7 +44,7 @@ public sealed class ShellContextMenuService
 
     public bool WarmUp(string path)
     {
-        if (!File.Exists(path) && !Directory.Exists(path))
+        if (string.IsNullOrWhiteSpace(path))
         {
             return false;
         }
@@ -115,7 +115,7 @@ public sealed class ShellContextMenuService
 
     public bool TryShow(string path, Window owner, WpfPoint screenPoint, out ShellContextMenuAction action)
     {
-        if (!File.Exists(path) && !Directory.Exists(path))
+        if (string.IsNullOrWhiteSpace(path))
         {
             action = ShellContextMenuAction.None;
             return false;
@@ -161,8 +161,11 @@ public sealed class ShellContextMenuService
             {
                 return false;
             }
-            InsertMenu(hmenu, CustomCommands.RenameInsertPosition, MfByPosition | MfString, RenameCommandId, CustomCommands.RenameLabel);
-            InsertMenu(hmenu, CustomCommands.SeparatorInsertPosition, MfByPosition | MfSeparator, 0, null);
+            if (File.Exists(path) || Directory.Exists(path))
+            {
+                InsertMenu(hmenu, CustomCommands.RenameInsertPosition, MfByPosition | MfString, RenameCommandId, CustomCommands.RenameLabel);
+                InsertMenu(hmenu, CustomCommands.SeparatorInsertPosition, MfByPosition | MfSeparator, 0, null);
+            }
 
             SetForegroundWindow(hwnd);
             var command = TrackPopupMenuEx(

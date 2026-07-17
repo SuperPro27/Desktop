@@ -64,7 +64,8 @@ end;
 
 function InstalledTaskbarTapExists(): Boolean;
 begin
-  Result := FileExists(ExpandConstant('{app}\native\TaskbarTap.dll'));
+  Result := FileExists(ExpandConstant('{app}\native\TaskbarTap.dll')) or
+    FileExists(ExpandConstant('{app}\native\DesktopFenceTap.dll'));
 end;
 
 procedure RestartExplorerIfTaskbarTapExists();
@@ -74,7 +75,7 @@ begin
   if not InstalledTaskbarTapExists() then
     exit;
 
-  Log('Restart Explorer to release TaskbarTap.dll before install/uninstall.');
+  Log('Restart Explorer to release pinned native Tap modules before install/uninstall.');
   RunHidden(ExpandConstant('{sys}\taskkill.exe'), '/IM explorer.exe /F', True);
   Sleep(2000);
   Exec(ExpandConstant('{win}\explorer.exe'), '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
@@ -85,6 +86,7 @@ procedure PrepareDesktopBeautifierFiles();
 begin
   StopProcess('{#AppExeName}');
   StopProcess('TaskbarTapHost.exe');
+  StopProcess('DesktopFenceTapHost.exe');
   RestartExplorerIfTaskbarTapExists();
 end;
 

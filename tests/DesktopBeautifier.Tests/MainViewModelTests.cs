@@ -92,6 +92,33 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void TransferFenceItem_PreservesShellIdentityAndMemberObject()
+    {
+        var member = new FenceItemConfig
+        {
+            Id = "item",
+            ShellIdentity = "::{shell-item}",
+            DisplayName = "Shell item",
+            Kind = "shell"
+        };
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "source", Items = [member] },
+                new FenceConfig { Id = "target" }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        Assert.True(vm.TransferFenceItem("source", "item", "target"));
+
+        Assert.Empty(config.Fences[0].Items);
+        Assert.Same(member, Assert.Single(config.Fences[1].Items));
+        Assert.Equal("::{shell-item}", member.ShellIdentity);
+    }
+
+    [Fact]
     public void RemoveDesktopItemByPath_RemovesVirtualDesktopItem()
     {
         var config = new AppConfig();

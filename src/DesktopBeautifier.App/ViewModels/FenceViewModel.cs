@@ -16,6 +16,7 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     private double _height;
     private bool _useNativeMembers;
     private IReadOnlyList<FenceBounds> _nativeMemberHoles = [];
+    private string? _memberViewWarning;
 
     public FenceViewModel(FenceConfig config)
     {
@@ -263,6 +264,17 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         }
     }
 
+    public string? MemberViewWarning
+    {
+        get => _memberViewWarning;
+        set
+        {
+            if (_memberViewWarning == value) return;
+            _memberViewWarning = value;
+            OnPropertyChanged();
+        }
+    }
+
     public FenceDragVisualState VisualState { get; } = new();
 
     public void SetCanvasBounds(FenceBounds bounds)
@@ -459,6 +471,24 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         {
             Items.Add(item);
         }
+    }
+
+    public void AddExistingItem(FenceItemConfig item)
+    {
+        if (_config.Items.Any(candidate => candidate.Id == item.Id || string.Equals(
+            NativeDesktopFenceLayoutService.ResolveIdentity(candidate),
+            NativeDesktopFenceLayoutService.ResolveIdentity(item),
+            StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        item.ManualOrder = _config.Items.Count == 0
+            ? 0
+            : _config.Items.Max(candidate => candidate.ManualOrder) + 1;
+        _config.Items.Add(item);
+        Items.Add(item);
+        if (SortMode != "manual") ApplySort();
     }
 
     private static DateTime GetLastWriteTimeUtc(FenceItemConfig item)
