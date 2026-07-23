@@ -20,7 +20,10 @@ public sealed class NativeFenceTapSafetyTests
         Assert.Contains("message == WM_COMMAND", source);
         Assert.Contains("status ", source);
         Assert.Contains("error busy members", source);
-        Assert.Contains("restoredIdentities.empty() ||", source);
+        Assert.Contains("kMemberViewProtocolBuild = 60", source);
+        Assert.Contains("g_memberViewLeaseValid.store(false)", source);
+        Assert.Contains("NotifyIdentitiesAvailable(identitiesToRestore)", source);
+        Assert.DoesNotContain("requiresRefresh = RefreshDesktopView()", source);
     }
 
     private static string ReadTapSource()

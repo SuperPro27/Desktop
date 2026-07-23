@@ -187,6 +187,11 @@ public sealed class ConfigStore
             return;
         }
 
+        if (reason == ConfigSaveReason.UserMembershipChange && HasFenceGeometryChanges(previous, PersistedShape.From(config)))
+        {
+            RevertFenceGeometryToPersistedShape(config, previous);
+        }
+
         var next = PersistedShape.From(config);
         var mayRemoveFences = reason is ConfigSaveReason.UserDeleteFence or
             ConfigSaveReason.UserResetLayout or ConfigSaveReason.Recovery;
@@ -224,6 +229,21 @@ public sealed class ConfigStore
         if (!mayChangeFenceGeometry && HasFenceGeometryChanges(previous, next))
         {
             throw new ConfigSafetyException($"保存原因 {reason} 无权修改分区位置或尺寸，已拒绝保存。");
+        }
+    }
+
+    private static void RevertFenceGeometryToPersistedShape(AppConfig config, PersistedShape previous)
+    {
+        foreach (var fence in config.Fences)
+        {
+            if (previous.GeometryByFence.TryGetValue(fence.Id, out var geo))
+            {
+                fence.MonitorId = geo.MonitorId;
+                fence.X = geo.X;
+                fence.Y = geo.Y;
+                fence.Width = geo.Width;
+                fence.Height = geo.Height;
+            }
         }
     }
 

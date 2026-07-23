@@ -59,6 +59,18 @@ public sealed class DesktopFenceRuntimeCoordinatorTests
         Assert.True(runtime.IsReady);
     }
 
+    [Fact]
+    public void ObserveExplorer_WhenFingerprintChangesInReadyState_PreservesStableExplorer()
+    {
+        var runtime = ReadyRuntime();
+        Assert.True(runtime.HasStableExplorer);
+
+        runtime.ObserveExplorer(42, "refreshed-fingerprint");
+
+        Assert.True(runtime.HasStableExplorer);
+        Assert.True(runtime.IsReady);
+    }
+
     private static DesktopFenceRuntimeCoordinator ReadyRuntime(Func<DateTimeOffset>? clock = null)
     {
         var runtime = new DesktopFenceRuntimeCoordinator(clock);

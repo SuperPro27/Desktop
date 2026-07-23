@@ -259,7 +259,6 @@ public sealed class ConfigStoreTests
     [InlineData(ConfigSaveReason.Automatic)]
     [InlineData(ConfigSaveReason.MonitorTopology)]
     [InlineData(ConfigSaveReason.UserPreference)]
-    [InlineData(ConfigSaveReason.UserMembershipChange)]
     public async Task SaveAsync_RejectsFenceGeometryFromUnauthorizedReason(ConfigSaveReason reason)
     {
         var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -273,6 +272,24 @@ public sealed class ConfigStoreTests
 
         var persisted = await new ConfigStore(path).LoadAsync();
         Assert.Equal(360, persisted.Fences[0].Width);
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhenUserMembershipChangeHasGeometryNoise_RevertsGeometryAndSavesMembershipSuccessfully()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        var path = Path.Combine(directory, "config.json");
+        var store = new ConfigStore(path);
+        var config = AppConfig.CreateDefault();
+        await store.SaveAsync(config);
+        config.Fences[0].Width += 100;
+        config.Fences[0].Items.Add(new FenceItemConfig { Id = "test", ShellIdentity = "test.lnk" });
+
+        await store.SaveAsync(config, ConfigSaveReason.UserMembershipChange);
+
+        var persisted = await new ConfigStore(path).LoadAsync();
+        Assert.Equal(360, persisted.Fences[0].Width);
+        Assert.Single(persisted.Fences[0].Items);
     }
 
     [Fact]

@@ -77,7 +77,10 @@ public sealed class DesktopFenceRuntimeCoordinator
         else
         {
             _lastSnapshotFingerprint = snapshotFingerprint;
-            _stableSnapshotCount = 1;
+            if (State is not (DesktopFenceRuntimeState.Ready or DesktopFenceRuntimeState.Applying or DesktopFenceRuntimeState.Reconciling))
+            {
+                _stableSnapshotCount = 1;
+            }
         }
 
         return changed;

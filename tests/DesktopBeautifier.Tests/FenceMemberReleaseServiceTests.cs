@@ -107,7 +107,7 @@ public sealed class FenceMemberReleaseServiceTests
     {
         public bool IsActive => true;
         public string? LastError => RestoreSucceeds ? null : "restore failed";
-        public NativeMemberViewStatus MemberViewStatus => new(NativeMemberViewStatusKind.Ready, 1, 1, 1, 0);
+        public NativeMemberViewStatus MemberViewStatus => new(NativeMemberViewStatusKind.Ready, 1, 1, 1, 0, 1, 0, 60);
         public bool RestoreSucceeds { get; init; } = true;
         public string? RestoredIdentity { get; private set; }
         public NativeDesktopPoint? RestoredPosition { get; private set; }
@@ -116,9 +116,9 @@ public sealed class FenceMemberReleaseServiceTests
         public bool Heartbeat() => true;
         public DesktopFenceMemberViewApplyResult ApplyMembers(DesktopFenceMemberViewState state) =>
             new(true, state.Generation, state.NormalizedIdentities.Count, state.NormalizedIdentities.Count,
-                state.NormalizedIdentities.Count, 1, 1, []);
+                state.NormalizedIdentities.Count, 1, 1, 1, 0, 60, []);
         public DesktopFenceMemberViewApplyResult Reconcile() =>
-            new(true, 1, 0, 0, 0, 1, 1, []);
+            new(true, 1, 0, 0, 0, 1, 1, 1, 0, 60, []);
         public bool RestoreMember(string identity, NativeDesktopPoint position)
         {
             RestoredIdentity = identity;

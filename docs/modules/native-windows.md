@@ -5,6 +5,9 @@
 - `DesktopFenceTap` 的 `members`、`reconcile` 与 `status` 协议必须返回 Explorer 实例代次、成员 generation 和 `ViewEpoch`。相同 identity 集合不等于当前视图已接管，Host 不得以缓存伪造成功。
 - Host 对 `status ...` 的成功探测响应必须与 `ok` 命令响应同样视为成功；不得因响应前缀不同把已经连接的 Explorer 错判为不可用。升级期间发现旧协议时只能进入显式 `Legacy` 兼容状态，不能伪造 `ViewEpoch` 租约。
 - `reconcile` 只允许重施当前 `SysListView32` 的成员移除和身份核验；禁止调用 `IShellView::Refresh` 或以验证为名制造第二次刷新。
+- `status` 与成员事务响应必须包含 Tap 协议构建号、租约 nonce、请求成员数、已移除数和 `VisibleMemberCount`。缓存中的身份集合、进程 ID 或旧 `ViewEpoch` 均不能单独证明当前视图已经排除成员。
+- 应用与 Tap 构建号不一致时必须拒绝接管并 fail-open；Explorer 固定加载旧 DLL 时不得将旧协议降级为可显示代理的兼容模式。
+- 成员加入和跨分区转移不得调用 `IShellView::Refresh`。拖出成员优先通过 `SHChangeNotify` 恢复单个 Shell 项目；若必须完整恢复，必须先撤销租约、屏蔽重绘和输入，并在重新核验后才允许代理恢复。
 - 视图重建消息必须在默认处理前建立短时重绘/输入屏障；静默 60ms 后重施成员移除，最长 1 秒。成功后恢复重绘并发布新的 `ViewEpoch`；失败后发布 `Failed`，由上层 fail-open。
 - 刷新屏障的入口必须覆盖 `SHELLDLL_DefView` 的 Shell View 刷新命令以及 `SysListView32` 的 `VK_F5`，不能只依赖刷新后是否转发 ListView 插入或清空消息；否则会出现状态仍为 `Ready`、原生成员却已重新出现的漏洞。
 - `ListView_DeleteItem` 前后必须按 Shell parsing identity 二次核验并逆序删除。`NM_CUSTOMDRAW`、`CDRF_SKIPDEFAULT`、显示名称、坐标和临时索引不得作为成员隐藏或命中隔离的正式方案。

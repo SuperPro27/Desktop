@@ -3,7 +3,7 @@
 ## 分区成员与松散桌面项目的排他性
 
 - 目录路径扫描只用于维护 WPF 松散项目投影；它必须按路径排除 `Fence.Items`，但不能作为 Native 视图项移除是否成功的依据。
-- Native 视图排除以规范化 Shell identity 与当前 `NativeMemberViewLease` 为唯一依据。Explorer 刷新期间的短暂扫描变化不得把成员重新加入松散项目，也不得删除成员配置。
+- Native 视图排除以规范化 Shell identity 与当前 `NativeMemberViewLease` 为唯一依据。租约必须来自当前 `SysListView32` 的实际核验，并携带 `VisibleMemberCount=0`；Explorer 刷新期间的短暂扫描变化不得把成员重新加入松散项目，也不得删除成员配置。
 - 被动刷新、桌面排序和显示器观察不得移动成员、压缩成员坐标或触发额外 Explorer 刷新；Explorer 只排列当前仍留在视图中的松散项目。
 
 本文是根目录 `AGENTS.md` 授权的桌面工作区产品域主规范。它负责 DesktopBeautifier 如何驻留在 Windows 桌面层、发现和呈现松散桌面项目，以及在 Explorer 或应用异常时恢复用户可访问性。

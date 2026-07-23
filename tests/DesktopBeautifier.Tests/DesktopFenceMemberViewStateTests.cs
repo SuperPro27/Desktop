@@ -22,8 +22,8 @@ public sealed class DesktopFenceMemberViewStateTests
     {
         var state = new DesktopFenceMemberViewState(8, [@"C:\Desktop\a.txt", @"C:\Desktop\b.txt"]);
 
-        var complete = DesktopFenceMemberViewStateSerializer.ParseReply("ok 8 2 2 2 99 7", state);
-        var partial = DesktopFenceMemberViewStateSerializer.ParseReply("ok 8 2 1 1 99 7", state);
+        var complete = DesktopFenceMemberViewStateSerializer.ParseReply("ok 8 2 2 2 99 7 15 0 60", state);
+        var partial = DesktopFenceMemberViewStateSerializer.ParseReply("ok 8 2 1 1 99 7 15 0 60", state);
 
         Assert.True(complete.Succeeded);
         Assert.Equal(99, complete.ExplorerGeneration);
@@ -32,9 +32,20 @@ public sealed class DesktopFenceMemberViewStateTests
     }
 
     [Fact]
+    public void ParseReply_RejectsLeaseWhenAMemberIsStillVisible()
+    {
+        var state = new DesktopFenceMemberViewState(8, [@"C:\Desktop\a.txt"]);
+
+        var result = DesktopFenceMemberViewStateSerializer.ParseReply("ok 8 1 1 1 99 7 15 1 60", state);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(1, result.VisibleMemberCount);
+    }
+
+    [Fact]
     public void ParseStatus_ExposesReconcileLeaseWithoutTreatingItAsFailure()
     {
-        var status = DesktopFenceMemberViewStateSerializer.ParseStatus("status reconciling 99 7 8 2");
+        var status = DesktopFenceMemberViewStateSerializer.ParseStatus("status reconciling 99 7 8 2 15 0 60");
 
         Assert.Equal(NativeMemberViewStatusKind.Reconciling, status.Kind);
         Assert.Equal(7, status.ViewEpoch);
@@ -42,22 +53,20 @@ public sealed class DesktopFenceMemberViewStateTests
     }
 
     [Fact]
-    public void ParseReply_AcceptsCompletePinnedOldTapProtocolAsLegacyPresentation()
+    public void ParseReply_RejectsOldTapProtocolWithoutALease()
     {
         var state = new DesktopFenceMemberViewState(8, [@"C:\Desktop\a.txt"]);
 
         var result = DesktopFenceMemberViewStateSerializer.ParseReply("ok 8 1 1 1 99", state);
 
-        Assert.True(result.Succeeded);
-        Assert.Equal(0, result.ViewEpoch);
+        Assert.False(result.Succeeded);
     }
 
     [Fact]
-    public void ParseStatus_RecognizesOldTapAsLegacyInsteadOfAViewLease()
+    public void ParseStatus_RejectsOldTapWithoutALease()
     {
         var status = DesktopFenceMemberViewStateSerializer.ParseStatus("ok");
 
-        Assert.Equal(NativeMemberViewStatusKind.Legacy, status.Kind);
-        Assert.Equal(0, status.ViewEpoch);
+        Assert.Equal(NativeMemberViewStatusKind.Failed, status.Kind);
     }
 }

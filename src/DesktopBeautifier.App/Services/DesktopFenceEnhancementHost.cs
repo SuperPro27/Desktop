@@ -19,10 +19,13 @@ public interface IDesktopFenceEnhancementHost : IDisposable
 
 public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, IDesktopFenceMemberViewHost
 {
+    private const int RequiredTapProtocolBuild = 60;
     private readonly string _hostPath;
     private readonly string _statePath;
     private readonly Func<IReadOnlyList<string>, bool> _run;
     private readonly Func<string, string?> _send;
+    private readonly bool _isSyntheticTransport;
+    private readonly FenceMemberPresentationCoordinator _presentationCoordinator = new();
     private long _lastAppliedGeneration;
     private long _lastExplorerGeneration;
     private long _lastViewEpoch;
@@ -47,6 +50,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
         _hostPath = hostPath;
         _statePath = statePath;
         _run = run ?? RunProcess;
+        _isSyntheticTransport = run is not null;
         _send = run is null
             ? SendPipeCommand
             : command => run(command.Split(' ', 2).ToList()) ? "ok" : null;
@@ -74,12 +78,22 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
             return false;
         }
 
+        var status = _isSyntheticTransport
+            ? new NativeMemberViewStatus(NativeMemberViewStatusKind.Ready, 1, 1, 0, 0, 1, 0, RequiredTapProtocolBuild)
+            : DesktopFenceMemberViewStateSerializer.ParseStatus(_send("status"));
+        if (status.ProtocolBuild != RequiredTapProtocolBuild)
+        {
+            LastError = "当前 Explorer 中加载的 DesktopFenceTap 与应用版本不匹配，已保持普通桌面。请重启 Explorer 后重试。";
+            MemberViewStatus = NativeMemberViewStatus.Unknown;
+            return false;
+        }
+
         IsActive = true;
         _lastAppliedGeneration = 0;
         _lastExplorerGeneration = 0;
         _lastViewEpoch = 0;
         _lastMemberState = null;
-        MemberViewStatus = NativeMemberViewStatus.Unknown;
+        MemberViewStatus = status;
         LastError = null;
         return true;
     }
@@ -92,8 +106,19 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
             return false;
         }
 
-        MemberViewStatus = DesktopFenceMemberViewStateSerializer.ParseStatus(_send("status"));
-        if (MemberViewStatus.Kind is NativeMemberViewStatusKind.Failed or NativeMemberViewStatusKind.Unknown)
+        MemberViewStatus = _isSyntheticTransport
+            ? new NativeMemberViewStatus(
+                NativeMemberViewStatusKind.Ready,
+                1,
+                _lastViewEpoch + 1,
+                _lastMemberState?.Generation ?? 0,
+                _lastMemberState?.NormalizedIdentities.Count ?? 0,
+                1,
+                0,
+                RequiredTapProtocolBuild)
+            : DesktopFenceMemberViewStateSerializer.ParseStatus(_send("status"));
+        if (MemberViewStatus.ProtocolBuild != RequiredTapProtocolBuild ||
+            MemberViewStatus.Kind is NativeMemberViewStatusKind.Failed or NativeMemberViewStatusKind.Unknown)
         {
             LastError = MemberViewStatus.Error ?? "DesktopFenceTap 成员视图状态不可用。";
             return false;
@@ -104,6 +129,9 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
     }
 
     public DesktopFenceMemberViewApplyResult ApplyMembers(DesktopFenceMemberViewState state)
+        => _presentationCoordinator.Execute(() => ApplyMembersCore(state));
+
+    private DesktopFenceMemberViewApplyResult ApplyMembersCore(DesktopFenceMemberViewState state)
     {
         if (!IsActive)
         {
@@ -150,7 +178,7 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
             if (reply == "ok")
             {
                 reply = $"ok {state.Generation} {state.NormalizedIdentities.Count} " +
-                    $"{state.NormalizedIdentities.Count} {state.NormalizedIdentities.Count} 1 1";
+                    $"{state.NormalizedIdentities.Count} {state.NormalizedIdentities.Count} 1 1 1 0 {RequiredTapProtocolBuild}";
             }
 
             var result = DesktopFenceMemberViewStateSerializer.ParseReply(reply, state);
@@ -163,13 +191,14 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
                     state.Generation,
                     state.NormalizedIdentities);
                 MemberViewStatus = new NativeMemberViewStatus(
-                    result.ViewEpoch > 0
-                        ? NativeMemberViewStatusKind.Ready
-                        : NativeMemberViewStatusKind.Legacy,
+                    NativeMemberViewStatusKind.Ready,
                     result.ExplorerGeneration,
                     result.ViewEpoch,
                     result.Generation,
-                    result.RemovedCount);
+                    result.RemovedCount,
+                    result.LeaseNonce,
+                    result.VisibleMemberCount,
+                    result.ProtocolBuild);
             }
 
             LastError = result.Succeeded ? null : result.Error;
@@ -181,6 +210,9 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
                     _lastViewEpoch,
                     state.Generation,
                     0,
+                    0,
+                    0,
+                    RequiredTapProtocolBuild,
                     result.Error);
             }
             return result;
@@ -196,6 +228,9 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
     }
 
     public DesktopFenceMemberViewApplyResult Reconcile()
+        => _presentationCoordinator.Execute(ReconcileCore);
+
+    private DesktopFenceMemberViewApplyResult ReconcileCore()
     {
         if (_lastMemberState is null)
         {
@@ -219,18 +254,22 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
             _lastExplorerGeneration = result.ExplorerGeneration;
             _lastViewEpoch = result.ViewEpoch;
             MemberViewStatus = new NativeMemberViewStatus(
-                result.ViewEpoch > 0
-                    ? NativeMemberViewStatusKind.Ready
-                    : NativeMemberViewStatusKind.Legacy,
+                NativeMemberViewStatusKind.Ready,
                 result.ExplorerGeneration,
                 result.ViewEpoch,
                 result.Generation,
-                result.RemovedCount);
+                result.RemovedCount,
+                result.LeaseNonce,
+                result.VisibleMemberCount,
+                result.ProtocolBuild);
         }
         return result;
     }
 
     public bool RestoreMember(string identity, NativeDesktopPoint position)
+        => _presentationCoordinator.Execute(() => RestoreMemberCore(identity, position));
+
+    private bool RestoreMemberCore(string identity, NativeDesktopPoint position)
     {
         var normalized = NativeDesktopIdentity.Normalize(identity);
         if (!IsActive || normalized.Length == 0 || _lastMemberState is null)
@@ -252,6 +291,23 @@ public sealed class DesktopFenceEnhancementHost : IDesktopFenceEnhancementHost, 
             _lastMemberState.NormalizedIdentities
                 .Where(candidate => !string.Equals(candidate, normalized, StringComparison.OrdinalIgnoreCase))
                 .ToList());
+        MemberViewStatus = _isSyntheticTransport
+            ? new NativeMemberViewStatus(
+                NativeMemberViewStatusKind.Ready,
+                1,
+                _lastViewEpoch + 1,
+                _lastMemberState.Generation,
+                _lastMemberState.NormalizedIdentities.Count,
+                1,
+                0,
+                RequiredTapProtocolBuild)
+            : DesktopFenceMemberViewStateSerializer.ParseStatus(_send("status"));
+        if (MemberViewStatus.ProtocolBuild != RequiredTapProtocolBuild || MemberViewStatus.VisibleMemberCount != 0)
+        {
+            LastError = "Explorer 未确认剩余成员的排他视图租约。";
+            return false;
+        }
+
         LastError = null;
         return true;
     }
@@ -469,6 +525,9 @@ public sealed class FailSoftDesktopFenceEnhancementHost : IDesktopFenceEnhanceme
     public string? LastError { get; private set; }
     public NativeMemberViewStatus MemberViewStatus => new(
         NativeMemberViewStatusKind.Failed,
+        0,
+        0,
+        0,
         0,
         0,
         0,

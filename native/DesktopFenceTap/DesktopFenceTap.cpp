@@ -48,6 +48,9 @@ namespace
     std::atomic<bool> g_memberViewRebuildPending{false};
     std::atomic<bool> g_memberViewReconciling{false};
     std::atomic<long long> g_memberViewEpoch{0};
+    std::atomic<long long> g_memberViewLeaseNonce{0};
+    std::atomic<bool> g_memberViewLeaseValid{false};
+    constexpr int kMemberViewProtocolBuild = 60;
     bool g_memberViewRedrawSuspended = false;
     ULONGLONG g_memberViewBarrierStartedAt = 0;
     ULONGLONG g_memberViewLastMutationAt = 0;
@@ -527,6 +530,21 @@ namespace
         for (const auto& identity : identities) NotifyIdentityAvailable(identity);
     }
 
+    int VisibleMemberCount()
+    {
+        std::scoped_lock lock(g_stateMutex);
+        if (!g_memberViewLeaseValid.load() || g_hiddenIdentities.empty() || !g_listView || g_fullViewItemCount <= 0)
+        {
+            return g_hiddenIdentities.empty() ? 0 : static_cast<int>(g_hiddenIdentities.size());
+        }
+
+        const int expectedVisibleItems = g_fullViewItemCount - static_cast<int>(g_hiddenIdentities.size());
+        return std::clamp(
+            ListView_GetItemCount(g_listView) - expectedVisibleItems,
+            0,
+            static_cast<int>(g_hiddenIdentities.size()));
+    }
+
     bool ApplyMemberLayout(const LayoutState& layout, int& matched, int& positioned)
     {
         matched = 0;
@@ -856,7 +874,10 @@ namespace
             return L"ok " + std::to_wstring(generation) + L" " +
                 std::to_wstring(requested) + L" " + std::to_wstring(matched) + L" " +
                 std::to_wstring(removed) + L" " + std::to_wstring(g_explorerGeneration) + L" " +
-                std::to_wstring(g_memberViewEpoch.load());
+                std::to_wstring(g_memberViewEpoch.load()) + L" " +
+                std::to_wstring(g_memberViewLeaseNonce.load()) + L" " +
+                std::to_wstring(VisibleMemberCount()) + L" " +
+                std::to_wstring(kMemberViewProtocolBuild);
         }
 
         std::wstring reply = L"error members " + std::to_wstring(generation) + L" " +
@@ -1150,19 +1171,21 @@ namespace
                 }
             }
             g_removedOriginalIndexes.clear();
-            g_fullViewItemCount = listViewCountBefore;
+            // 当前 ListView 已移除成员；保存刷新前的完整项目数，供租约心跳
+            // 检测成员是否因 Explorer 重建重新出现。
+            g_fullViewItemCount = ListView_GetItemCount(g_listView) + static_cast<int>(identities.size());
             g_memberGeneration = generation;
             g_memberViewEpoch.fetch_add(1);
+            g_memberViewLeaseNonce.fetch_add(1);
+            g_memberViewLeaseValid.store(true);
             g_appliedLayout = {};
         }
         else
         {
-            std::scoped_lock lock(g_stateMutex);
-            g_hiddenIdentities.clear();
-            g_fullViewIdentityIndexes.clear();
-            g_removedOriginalIndexes.clear();
-            g_fullViewItemCount = 0;
-            g_memberGeneration = 0;
+            // 失败不能把旧租约伪装成成功，也不能先清空恢复所需的身份集合。
+            // 上层收到 Failed 后会执行一次受控 fail-open。
+            g_memberViewLeaseValid.store(false);
+            g_memberViewLeaseNonce.fetch_add(1);
         }
 
         for (auto& target : targets)
@@ -1243,6 +1266,8 @@ namespace
         if (!g_memberViewReconciling.exchange(true))
         {
             g_memberViewBarrierStartedAt = now;
+            g_memberViewLeaseValid.store(false);
+            g_memberViewLeaseNonce.fetch_add(1);
             SuspendMemberViewRedraw();
         }
         g_memberViewRebuildPending.store(true);
@@ -1264,6 +1289,7 @@ namespace
         else
         {
             g_reconcileFailures.store(g_reconcileFailures.load() + 1);
+            g_memberViewLeaseValid.store(false);
         }
         ResumeMemberViewRedraw();
     }
@@ -1757,46 +1783,42 @@ namespace
                         else
                         {
                             g_memberOperation.store(MemberOperation::Apply);
-                            bool requiresRefresh = false;
+                            std::unordered_set<std::wstring> identitiesToRestore;
                             std::unordered_set<std::wstring> pendingIdentities;
                             {
                                 std::scoped_lock lock(g_stateMutex);
-                                const bool restoresExistingMember = std::any_of(
-                                    g_hiddenIdentities.begin(),
-                                    g_hiddenIdentities.end(),
-                                    [&identities](const std::wstring& identity)
-                                    {
-                                        return !identities.contains(identity);
-                                    });
-                                const bool containsUnmappedMember = std::any_of(
-                                    identities.begin(),
-                                    identities.end(),
-                                    [](const std::wstring& identity)
-                                    {
-                                        return !g_fullViewIdentityIndexes.contains(identity);
-                                    });
-                                requiresRefresh = !g_hiddenIdentities.empty() &&
-                                    (restoresExistingMember || containsUnmappedMember);
+                                for (const auto& identity : g_hiddenIdentities)
+                                {
+                                    if (!identities.contains(identity)) identitiesToRestore.insert(identity);
+                                }
                                 g_pendingMemberGeneration = generation;
                                 g_pendingMemberIdentities = std::move(identities);
-                                g_pendingMemberIndexRebuild = g_hiddenIdentities.empty() || requiresRefresh;
+                                g_pendingMemberIndexRebuild = g_hiddenIdentities.empty();
                                 pendingIdentities = g_pendingMemberIdentities;
                             }
-                            if (requiresRefresh)
+                            // 成员加入是当前视图中的增量移除，禁止用整桌 Refresh。
+                            // 成员拖出优先通过 Shell 通知只恢复目标项目；若 Explorer
+                            // 不接受该通知才进入后续 fail-open，而不是猜测成功。
+                            bool restoreReady = true;
+                            if (!identitiesToRestore.empty())
                             {
-                                SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
-                                requiresRefresh = RefreshDesktopView() &&
-                                    WaitForFullDesktopView(3000) &&
-                                    WaitForIdentitiesVisible(pendingIdentities, 3000);
+                                NotifyIdentitiesAvailable(identitiesToRestore);
+                                if (!WaitForIdentitiesVisible(identitiesToRestore, 1200))
+                                {
+                                    reply = L"error restore notification";
+                                    g_memberOperation.store(MemberOperation::None);
+                                    g_memberRequestInFlight.store(false);
+                                    g_memberViewLeaseValid.store(false);
+                                    restoreReady = false;
+                                }
                             }
-                            if (!requiresRefresh && g_applyingState)
+                            if (restoreReady && g_applyingState)
                             {
-                                SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 1, 0);
-                                reply = L"error members refresh timeout";
+                                reply = L"error members busy";
                                 g_memberOperation.store(MemberOperation::None);
                                 g_memberRequestInFlight.store(false);
                             }
-                            else
+                            else if (restoreReady)
                             {
                                 ResetEvent(g_memberOperationEvent);
                                 if (PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 4, 0))
@@ -1865,20 +1887,30 @@ namespace
                                     g_pendingRestoreIdentity = Normalize(std::move(identity));
                                     g_pendingRestorePosition = { x, y };
                                 }
-                                SendMessageW(g_defView, kDesktopFenceTapApplyMessage, 7, 0);
-                                RefreshDesktopView();
-                                ResetEvent(g_memberOperationEvent);
-                                if (PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 6, 0))
+                                std::unordered_set<std::wstring> identityToRestore{ g_pendingRestoreIdentity };
+                                NotifyIdentitiesAvailable(identityToRestore);
+                                if (!WaitForIdentitiesVisible(identityToRestore, 1200))
                                 {
-                                    reply = WaitForSingleObject(g_memberOperationEvent, 5000) == WAIT_OBJECT_0
-                                        ? g_restoreReply
-                                        : L"error timeout restoremember";
+                                    reply = L"error restore notification";
+                                    g_memberOperation.store(MemberOperation::None);
+                                    g_memberRequestInFlight.store(false);
+                                    g_memberViewLeaseValid.store(false);
                                 }
                                 else
                                 {
-                                    g_memberOperation.store(MemberOperation::None);
-                                    g_memberRequestInFlight.store(false);
-                                    reply = L"error post restoremember";
+                                    ResetEvent(g_memberOperationEvent);
+                                    if (PostMessageW(g_defView, kDesktopFenceTapApplyMessage, 6, 0))
+                                    {
+                                        reply = WaitForSingleObject(g_memberOperationEvent, 5000) == WAIT_OBJECT_0
+                                            ? g_restoreReply
+                                            : L"error timeout restoremember";
+                                    }
+                                    else
+                                    {
+                                        g_memberOperation.store(MemberOperation::None);
+                                        g_memberRequestInFlight.store(false);
+                                        reply = L"error post restoremember";
+                                    }
                                 }
                             }
                         }
@@ -1950,10 +1982,11 @@ namespace
                     }
                     else if (command == L"status")
                     {
-                        const auto status = g_reconcileFailures.load() > 0
-                            ? L"failed"
-                            : g_memberViewReconciling.load()
-                                ? L"reconciling"
+                        const int visibleMemberCount = VisibleMemberCount();
+                        const auto status = g_memberViewReconciling.load()
+                            ? L"reconciling"
+                            : g_reconcileFailures.load() > 0 || !g_memberViewLeaseValid.load()
+                                ? L"failed"
                                 : L"ready";
                         long long generation = 0;
                         int memberCount = 0;
@@ -1965,7 +1998,10 @@ namespace
                         reply = L"status " + std::wstring(status) + L" " +
                             std::to_wstring(g_explorerGeneration) + L" " +
                             std::to_wstring(g_memberViewEpoch.load()) + L" " +
-                            std::to_wstring(generation) + L" " + std::to_wstring(memberCount);
+                            std::to_wstring(generation) + L" " + std::to_wstring(memberCount) + L" " +
+                            std::to_wstring(g_memberViewLeaseNonce.load()) + L" " +
+                            std::to_wstring(visibleMemberCount) + L" " +
+                            std::to_wstring(kMemberViewProtocolBuild);
                     }
                     else if (command == L"stop")
                     {

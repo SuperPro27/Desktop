@@ -1370,6 +1370,137 @@ public partial class MainWindow : Window
         }
     }
 
+    private void RefreshFenceMenuLabels()
+    {
+        FenceRenameButton.Content = "重命名";
+        FenceNewButton.Content = "新建分区";
+    }
+
+    private void OnFenceMenuSimpleItemMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        FenceSubMenuPanel.Visibility = Visibility.Collapsed;
+    }
+
+    private void OnFenceMenuIconDisplayMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        ShowFenceSubMenu(FenceMenuItemKind.IconDisplay, topOffset: 34);
+    }
+
+    private void OnFenceMenuViewModeMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        ShowFenceSubMenu(FenceMenuItemKind.ViewMode, topOffset: 68);
+    }
+
+    private void OnFenceMenuSortModeMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        ShowFenceSubMenu(FenceMenuItemKind.SortMode, topOffset: 102);
+    }
+
+    private void OnFenceMenuRenameClick(object sender, RoutedEventArgs e)
+    {
+        if (_activeFenceMenuFence is not { } fence)
+        {
+            return;
+        }
+
+        CloseFenceMenu("rename command");
+        var dialog = new RenameFenceWindow(fence.Title);
+
+        if (ShowDialogOnPrimary(dialog) == true)
+        {
+            fence.Rename(dialog.FenceTitle);
+            RequestSave(ConfigSaveReason.UserFenceLayout);
+        }
+    }
+
+    private void OnFenceMenuNewFenceClick(object sender, RoutedEventArgs e)
+    {
+        CloseFenceMenu("new fence command");
+        if (DataContext is MainViewModel mainViewModel)
+        {
+            mainViewModel.AddFence();
+            RequestSave(ConfigSaveReason.UserFenceLayout);
+        }
+    }
+
+    private void OnDesktopMenuNewFenceClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("new fence command");
+        if (DataContext is MainViewModel mainViewModel)
+        {
+            mainViewModel.AddFence();
+            RequestSave(ConfigSaveReason.UserFenceLayout);
+        }
+    }
+
+    private async void OnDesktopMenuRefreshClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("refresh command");
+        await SyncDesktopItemsFromScannerAsync();
+    }
+
+    private void OnDesktopMenuSettingsClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("settings command");
+        if (System.Windows.Application.Current is App app)
+        {
+            app.ShowSettingsWindow(this, _config, SettingsWindowSection.Visual);
+        }
+    }
+
+    private void OnDesktopMenuShowIconsClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("show icons command");
+        if (System.Windows.Application.Current is App app)
+        {
+            app.SetNativeDesktopIconsVisible(_config.HideNativeDesktopIcons, this, _config);
+        }
+    }
+
+    private void OnDesktopMenuStartWithWindowsClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("startup command");
+        if (System.Windows.Application.Current is App app)
+        {
+            app.SetStartWithWindows(!_config.StartWithWindows, this, _config);
+        }
+    }
+
+    private void CloseFenceMenu(string reason = "unknown")
+    {
+        if (FenceMenuOverlay.Visibility == Visibility.Visible)
+        {
+            FenceMenuTrace.Write($"CloseFenceMenu reason={reason}");
+        }
+
+        StopContextMenuDismissHook();
+        FenceMenuOverlay.Visibility = Visibility.Collapsed;
+        _isFenceMenuVisible = false;
+        FenceSubMenuPanel.Visibility = Visibility.Collapsed;
+        FenceSubMenuItems.Children.Clear();
+        _activeFenceMenuFence = null;
+        _contextMenuCoordinator.Close(DesktopContextMenuKind.Fence);
+        StopDesktopKeyboardSessionIfIdle();
+    }
+
+    private void CloseDesktopMenu(string reason = "unknown")
+    {
+        DesktopMenuOverlay.Visibility = Visibility.Collapsed;
+        _isDesktopMenuVisible = false;
+        _contextMenuCoordinator.Close(DesktopContextMenuKind.Desktop);
+        StopContextMenuDismissHook();
+        StopDesktopKeyboardSessionIfIdle();
+    }
+
+    private void CloseCoverMenu(string reason = "unknown")
+    {
+        CoverMenuOverlay.Visibility = Visibility.Collapsed;
+        _activeCoverMenuFence = null;
+        _activeCoverMenuItem = null;
+        _contextMenuCoordinator.Close(DesktopContextMenuKind.Cover);
+        StopContextMenuDismissHook();
+    }
+
     private void OnMainWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Escape && CoverMenuOverlay.Visibility == Visibility.Visible)
@@ -1538,96 +1669,6 @@ public partial class MainWindow : Window
         CloseCoverMenu("clear cover command");
     }
 
-    private void OnFenceMenuSimpleItemMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        FenceSubMenuPanel.Visibility = Visibility.Collapsed;
-    }
-
-    private void OnFenceMenuIconDisplayMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        ShowFenceSubMenu(FenceMenuItemKind.IconDisplay, topOffset: 34);
-    }
-
-    private void OnFenceMenuViewModeMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        ShowFenceSubMenu(FenceMenuItemKind.ViewMode, topOffset: 68);
-    }
-
-    private void OnFenceMenuSortModeMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)
-    {
-        ShowFenceSubMenu(FenceMenuItemKind.SortMode, topOffset: 102);
-    }
-
-    private void OnFenceMenuRenameClick(object sender, RoutedEventArgs e)
-    {
-        if (_activeFenceMenuFence is not { } fence)
-        {
-            return;
-        }
-
-        CloseFenceMenu("rename command");
-        var dialog = new RenameFenceWindow(fence.Title);
-
-        if (ShowDialogOnPrimary(dialog) == true)
-        {
-            fence.Rename(dialog.FenceTitle);
-            RequestSave();
-        }
-    }
-
-    private void OnFenceMenuNewFenceClick(object sender, RoutedEventArgs e)
-    {
-        CloseFenceMenu("new fence command");
-        if (DataContext is MainViewModel mainViewModel)
-        {
-            mainViewModel.AddFence();
-            RequestSave();
-        }
-    }
-
-    private void OnDesktopMenuNewFenceClick(object sender, RoutedEventArgs e)
-    {
-        CloseDesktopMenu("new fence command");
-        if (DataContext is MainViewModel mainViewModel)
-        {
-            mainViewModel.AddFence();
-            RequestSave();
-        }
-    }
-
-    private async void OnDesktopMenuRefreshClick(object sender, RoutedEventArgs e)
-    {
-        CloseDesktopMenu("refresh command");
-        await SyncDesktopItemsFromScannerAsync();
-    }
-
-    private void OnDesktopMenuSettingsClick(object sender, RoutedEventArgs e)
-    {
-        CloseDesktopMenu("settings command");
-        if (System.Windows.Application.Current is App app)
-        {
-            app.ShowSettingsWindow(this, _config, SettingsWindowSection.Visual);
-        }
-    }
-
-    private void OnDesktopMenuShowIconsClick(object sender, RoutedEventArgs e)
-    {
-        CloseDesktopMenu("show icons command");
-        if (System.Windows.Application.Current is App app)
-        {
-            app.SetNativeDesktopIconsVisible(_config.HideNativeDesktopIcons, this, _config);
-        }
-    }
-
-    private void OnDesktopMenuStartWithWindowsClick(object sender, RoutedEventArgs e)
-    {
-        CloseDesktopMenu("startup command");
-        if (System.Windows.Application.Current is App app)
-        {
-            app.SetStartWithWindows(!_config.StartWithWindows, this, _config);
-        }
-    }
-
     private void ShowFenceSubMenu(FenceMenuItemKind parentKind, double topOffset)
     {
         if (_activeFenceMenuFence is null)
@@ -1688,47 +1729,6 @@ public partial class MainWindow : Window
             RequestSave();
             ScheduleNativeDesktopSync(synchronizeMembership: false);
         }
-    }
-
-    private void RefreshFenceMenuLabels()
-    {
-        FenceRenameButton.Content = "重命名";
-        FenceNewButton.Content = "新建分区";
-    }
-
-    private void CloseFenceMenu(string reason = "unknown")
-    {
-        if (FenceMenuOverlay.Visibility == Visibility.Visible)
-        {
-            FenceMenuTrace.Write($"CloseFenceMenu reason={reason}");
-        }
-
-        StopContextMenuDismissHook();
-        FenceMenuOverlay.Visibility = Visibility.Collapsed;
-        _isFenceMenuVisible = false;
-        FenceSubMenuPanel.Visibility = Visibility.Collapsed;
-        FenceSubMenuItems.Children.Clear();
-        _activeFenceMenuFence = null;
-        _contextMenuCoordinator.Close(DesktopContextMenuKind.Fence);
-        StopDesktopKeyboardSessionIfIdle();
-    }
-
-    private void CloseDesktopMenu(string reason = "unknown")
-    {
-        DesktopMenuOverlay.Visibility = Visibility.Collapsed;
-        _isDesktopMenuVisible = false;
-        _contextMenuCoordinator.Close(DesktopContextMenuKind.Desktop);
-        StopContextMenuDismissHook();
-        StopDesktopKeyboardSessionIfIdle();
-    }
-
-    private void CloseCoverMenu(string reason = "unknown")
-    {
-        CoverMenuOverlay.Visibility = Visibility.Collapsed;
-        _activeCoverMenuFence = null;
-        _activeCoverMenuItem = null;
-        _contextMenuCoordinator.Close(DesktopContextMenuKind.Cover);
-        StopContextMenuDismissHook();
     }
 
     private void ReplayRightClickAfterOverlayClose(System.Windows.Point position)
@@ -2189,19 +2189,32 @@ public partial class MainWindow : Window
             if (memberViewStatus.Kind == NativeMemberViewStatusKind.Reconciling)
             {
                 _nativeFenceRuntime.MarkReconciling();
+                SetNativeMemberPresentation(true);
                 SetMemberViewWarning("正在同步 Explorer 成员视图…");
             }
             else if (memberViewStatus.Kind == NativeMemberViewStatusKind.Ready)
             {
+                var configuredMemberCount = _config.Fences
+                    .SelectMany(fence => fence.Items)
+                    .Select(NativeDesktopFenceLayoutService.ResolveIdentity)
+                    .Where(identity => identity.Length > 0)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .Count();
+                if (memberViewStatus.VisibleMemberCount != 0 ||
+                    memberViewStatus.LeaseNonce == 0 ||
+                    memberViewStatus.MemberCount != configuredMemberCount)
+                {
+                    _shellProxyMemberViewApplied = false;
+                    _appliedMemberViewEpoch = 0;
+                    _appliedShellProxyIdentities.Clear();
+                    FailOpenNativeFenceOnce("Explorer 成员视图租约已失效，已恢复普通桌面。");
+                    TraceNativeRuntimeState();
+                    return;
+                }
                 _appliedMemberViewEpoch = memberViewStatus.ViewEpoch;
                 _nativeFenceRuntime.CompleteReconcile(true);
+                SetNativeMemberPresentation(false);
                 SetMemberViewWarning(null);
-            }
-            else if (memberViewStatus.Kind == NativeMemberViewStatusKind.Legacy)
-            {
-                _appliedMemberViewEpoch = 0;
-                _nativeFenceRuntime.CompleteReconcile(true);
-                SetMemberViewWarning("正在以兼容模式接管分区成员；重启 Explorer 后将启用刷新排他保护。");
             }
         }
 
@@ -2426,31 +2439,6 @@ public partial class MainWindow : Window
             out var error);
         if (committed)
         {
-            var desktopLayout = GetCurrentWpfDesktopLayout();
-            var layout = _fenceMemberLayoutEngine.CreateLayout(_config, snapshot, desktopLayout);
-            var loosePositions = StableDesktopCompactionService.CreateMoves(
-                _config,
-                snapshot,
-                desktopLayout,
-                vacatedPositions);
-            layout = layout with { LoosePositions = loosePositions };
-            if (!ApplyNativeFenceLayout(layout, snapshot, desktopLayout))
-            {
-                membershipCommit?.Revert();
-                if (DataContext is MainViewModel rollbackViewModel)
-                {
-                    rollbackViewModel.RefreshFenceItemsFromConfig();
-                }
-
-                var rollbackLayout = _fenceMemberLayoutEngine.CreateLayout(_config, snapshot, desktopLayout);
-                _ = ApplyNativeFenceLayout(rollbackLayout, snapshot, desktopLayout);
-                WriteLayerTrace("Shell fence drop rolled back because Explorer did not confirm the native layout.");
-                Dispatcher.BeginInvoke(
-                    () => _shellFenceDropTargetService.Deactivate(),
-                    DispatcherPriority.ContextIdle);
-                return false;
-            }
-
             if (DataContext is MainViewModel viewModel)
             {
                 viewModel.RefreshFenceItemsFromConfig();
@@ -2458,10 +2446,19 @@ public partial class MainWindow : Window
 
             QueueItemImageWarmup();
             RequestSave(ConfigSaveReason.UserMembershipChange);
-            ScheduleNativeDesktopSync(synchronizeMembership: false);
             WriteLayerTrace(
                 $"Shell fence drop committed: fence={result.FenceId}, items={result.ShellIdentities.Count}, " +
                 $"x={result.ScreenX}, y={result.ScreenY}.");
+
+            Dispatcher.BeginInvoke(() =>
+            {
+                var desktopLayout = GetCurrentWpfDesktopLayout();
+                if (_nativeDesktopGateway.TryGetSnapshot(out var currentSnapshot))
+                {
+                    var layout = _fenceMemberLayoutEngine.CreateLayout(_config, currentSnapshot, desktopLayout);
+                    _ = ApplyNativeFenceLayout(layout, currentSnapshot, desktopLayout);
+                }
+            }, DispatcherPriority.Background);
         }
         else
         {
@@ -2641,36 +2638,11 @@ public partial class MainWindow : Window
             .Where(identity => identity.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-        // 成员在 Shell 模型中保留并停放到不可见区域。若刷新或排序把它们
-        // 带回任一显示器，就把这些位置视为新空位并再次压缩松散图标。
-        var vacatedPositions = StableDesktopCompactionService.FindVisibleMemberPositions(
-            _config,
-            snapshot,
-            desktopLayout);
-        var loosePositions = layout.EffectiveLoosePositions.Count > 0
-            ? layout.EffectiveLoosePositions
-            : StableDesktopCompactionService.CreateMoves(
-                _config,
-                snapshot,
-                desktopLayout,
-                vacatedPositions);
-        if (_shellProxyMemberViewApplied &&
-            _appliedShellProxyIdentities.SetEquals(identities) &&
-            loosePositions.Count == 0 &&
-            _desktopFenceMemberViewHost.MemberViewStatus.Kind == NativeMemberViewStatusKind.Ready &&
-            _desktopFenceMemberViewHost.MemberViewStatus.ViewEpoch == _appliedMemberViewEpoch)
-        {
-            _nativeFenceRuntime.CompleteApply(true);
-            SetNativeMemberPresentation(false);
-            SetMemberViewWarning(null);
-            TraceNativeRuntimeState();
-            return true;
-        }
-
+        var loosePositions = layout.EffectiveLoosePositions;
         var generation = Interlocked.Increment(ref _nativeFenceLayoutGeneration);
         var result = _desktopFenceMemberViewHost.ApplyMembers(
             new DesktopFenceMemberViewState(generation, identities));
-        if (!result.Succeeded)
+        if (!result.Succeeded || result.VisibleMemberCount != 0 || result.LeaseNonce == 0)
         {
             _nativeFenceRuntime.CompleteApply(false);
             _nativeMemberPlacements = [];
