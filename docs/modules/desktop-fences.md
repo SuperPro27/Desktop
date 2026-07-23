@@ -4,6 +4,7 @@
 
 - 每个 `Fence.Items` 成员在任一时刻只能由一个呈现者负责：已确认的 `shell-proxy` 分区代理，或 fail-open 后的 Explorer 原生项目；两者不得并存。
 - Explorer 视图重建会使旧成员视图租约立即失效。只有同一 Explorer 实例、同一 `ViewEpoch`、完整 identity 集合均由 Native 确认移除后，WPF 代理才能继续作为唯一呈现者。
+- F5、Shell 菜单“刷新”和 Explorer 自发重建都属于同一排他事务：必须在默认刷新处理前使旧租约失效并建立原生屏障，完成身份复核与视图移除后才重新发布 `Ready`；状态字段不能替代这一实际视图验证。
 - Native 进入 `Reconciling` 时必须先冻结 Explorer 视图重绘和成员输入，再按 Shell identity 重施移除；不得以绘制跳过、透明覆盖、旧 ListView 索引或坐标停放伪造隐藏。
 - 视图重同步只能观察和修复当前 Explorer 视图；不得为了验证而调用桌面刷新，不得改写 `Fence.Items`、分区几何、排序、配置 revision 或真实文件。
 - 发生身份不完整、超时或 Native 异常时，必须结束屏障并 fail-open：隐藏对应代理、恢复 Explorer 可访问状态、保留成员配置，禁止出现两边都不可见的状态。

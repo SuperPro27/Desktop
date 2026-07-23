@@ -32,6 +32,9 @@ namespace
     std::atomic<DWORD> g_ownerProcessId{0};
     constexpr UINT_PTR kReapplyTimer = 0xDB51;
     constexpr UINT_PTR kMemberOperationTimer = 0xDB52;
+    // Explorer Shell View 的“刷新”命令。必须在默认处理前进入成员视图屏障，
+    // 不能只依赖随后是否恰好转发 ListView 的重建消息。
+    constexpr WORD kShellViewRefreshCommand = 0x7103;
     bool g_applyingState = false;
     long long g_memberGeneration = 0;
     long long g_pendingMemberGeneration = 0;
@@ -1320,7 +1323,8 @@ namespace
             message == LVM_INSERTITEMA || message == LVM_INSERTITEMW ||
             message == LVM_DELETEALLITEMS || message == LVM_SETITEMCOUNT ||
             message == WM_SIZE || message == WM_DISPLAYCHANGE;
-        if (!g_applyingState && rebuildMessage)
+        const bool refreshKey = message == WM_KEYDOWN && wParam == VK_F5;
+        if (!g_applyingState && (rebuildMessage || refreshKey))
         {
             // 在 Explorer 处理视图重建前冻结重绘，避免成员原图标抢先出现。
             BeginMemberViewRefreshBarrier(g_defView);
@@ -1365,6 +1369,15 @@ namespace
         UINT_PTR,
         DWORD_PTR)
     {
+        if (!g_applyingState &&
+            message == WM_COMMAND &&
+            LOWORD(wParam) == kShellViewRefreshCommand)
+        {
+            // F5 和“刷新”菜单会先到达 Shell View；此时冻结成员视图，避免
+            // Explorer 重建 ListView 的短窗口内与 WPF 代理同时呈现。
+            BeginMemberViewRefreshBarrier(window);
+        }
+
         if (message == kDesktopFenceTapApplyMessage)
         {
             if (wParam == 1)

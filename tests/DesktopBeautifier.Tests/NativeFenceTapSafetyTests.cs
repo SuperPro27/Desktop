@@ -15,6 +15,9 @@ public sealed class NativeFenceTapSafetyTests
         Assert.Contains("ListView_DeleteItem", source);
         Assert.Contains("BeginMemberViewRefreshBarrier", source);
         Assert.Contains("kMemberViewQuietPeriodMilliseconds = 60", source);
+        Assert.Contains("kShellViewRefreshCommand = 0x7103", source);
+        Assert.Contains("message == WM_KEYDOWN && wParam == VK_F5", source);
+        Assert.Contains("message == WM_COMMAND", source);
         Assert.Contains("status ", source);
         Assert.Contains("error busy members", source);
         Assert.Contains("restoredIdentities.empty() ||", source);

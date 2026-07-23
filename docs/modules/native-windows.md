@@ -6,6 +6,7 @@
 - Host 对 `status ...` 的成功探测响应必须与 `ok` 命令响应同样视为成功；不得因响应前缀不同把已经连接的 Explorer 错判为不可用。升级期间发现旧协议时只能进入显式 `Legacy` 兼容状态，不能伪造 `ViewEpoch` 租约。
 - `reconcile` 只允许重施当前 `SysListView32` 的成员移除和身份核验；禁止调用 `IShellView::Refresh` 或以验证为名制造第二次刷新。
 - 视图重建消息必须在默认处理前建立短时重绘/输入屏障；静默 60ms 后重施成员移除，最长 1 秒。成功后恢复重绘并发布新的 `ViewEpoch`；失败后发布 `Failed`，由上层 fail-open。
+- 刷新屏障的入口必须覆盖 `SHELLDLL_DefView` 的 Shell View 刷新命令以及 `SysListView32` 的 `VK_F5`，不能只依赖刷新后是否转发 ListView 插入或清空消息；否则会出现状态仍为 `Ready`、原生成员却已重新出现的漏洞。
 - `ListView_DeleteItem` 前后必须按 Shell parsing identity 二次核验并逆序删除。`NM_CUSTOMDRAW`、`CDRF_SKIPDEFAULT`、显示名称、坐标和临时索引不得作为成员隐藏或命中隔离的正式方案。
 
 本文是根目录 `AGENTS.md` 授权的 Windows 底层能力细则，用于指导 Win32、Explorer、Hook、TaskbarTap 和 C++ host 相关开发。
