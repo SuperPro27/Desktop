@@ -29,6 +29,8 @@
 - WPF、XAML、ViewModel、code-behind 边界：`docs/modules/wpf-ui.md`
 - Win32、Explorer、Hook、TaskbarTap、C++ host：`docs/modules/native-windows.md`
 - 配置 schema、迁移、备份、兼容策略：`docs/modules/configuration.md`
+- 桌面虚拟呈现、原生图标隐藏与安全恢复：`docs/modules/desktop-workspace.md`
+- Shell identity、命令、右键菜单与拖放：`docs/modules/shell-item-interactions.md`
 - 测试、版本号、发布、仓库卫生：`docs/process/release-and-verification.md`
 - 文档语言、编码、注释、乱码检查：`docs/process/documentation.md`
 

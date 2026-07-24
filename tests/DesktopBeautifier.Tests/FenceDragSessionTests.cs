@@ -32,4 +32,22 @@ public sealed class FenceDragSessionTests
         committed.Update(new FenceBounds(80, 90, 360, 240));
         Assert.Equal(80, committed.Commit().X);
     }
+
+    [Fact]
+    public void UpdateResizeFromPointer_UsesAbsoluteDisplacementFromDragStart()
+    {
+        var initial = new FenceBounds(10, 20, 360, 240);
+        var session = new FenceDragSession(initial, FenceSnapMode.Resize);
+
+        session.UpdateResizeFromPointer(100, 200, 240, 270);
+
+        Assert.Equal(500, session.LatestBounds.Width);
+        Assert.Equal(310, session.LatestBounds.Height);
+        Assert.Equal(initial.X, session.LatestBounds.X);
+        Assert.Equal(initial.Y, session.LatestBounds.Y);
+
+        session.UpdateResizeFromPointer(100, 200, 100, 200);
+
+        Assert.Equal(initial, session.LatestBounds);
+    }
 }

@@ -99,7 +99,7 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="140" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="新分区默认图标"
+                    <TextBlock Text="卡片视图默认封面大小"
                                VerticalAlignment="Center" />
                     <ComboBox x:Name="DefaultIconSizeBox"
                               Grid.Column="1"

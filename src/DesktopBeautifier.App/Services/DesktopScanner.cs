@@ -6,10 +6,14 @@ namespace DesktopBeautifier.Services;
 public sealed class DesktopScanner
 {
     private readonly IReadOnlyList<string> _directories;
+    private readonly IShellItemResolver _shellItemResolver;
 
-    public DesktopScanner(IReadOnlyList<string> directories)
+    public DesktopScanner(
+        IReadOnlyList<string> directories,
+        IShellItemResolver? shellItemResolver = null)
     {
         _directories = directories;
+        _shellItemResolver = shellItemResolver ?? new ShellItemResolver();
     }
 
     public static DesktopScanner CreateDefault()
@@ -25,11 +29,13 @@ public sealed class DesktopScanner
         {
             foreach (var path in Directory.EnumerateFileSystemEntries(directory))
             {
+                var identity = _shellItemResolver.Normalize(ShellItemIdentity.FromFileSystemPath(path));
                 yield return new FenceItemConfig
                 {
                     Id = Guid.NewGuid().ToString("N"),
                     Kind = Directory.Exists(path) ? "folder" : "file",
                     Path = path,
+                    ShellIdentity = identity,
                     DisplayName = DesktopItemNames.FromPath(path)
                 };
             }

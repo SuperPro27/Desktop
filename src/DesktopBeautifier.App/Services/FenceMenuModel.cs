@@ -36,11 +36,11 @@ public sealed record FenceMenuModel(IReadOnlyList<FenceMenuItemModel> Items)
             new(FenceMenuItemKind.Rename, "重命名", []),
             new(
                 FenceMenuItemKind.IconDisplay,
-                "图标显示",
+                "图标与名称",
                 [
-                    new(FenceMenuItemKind.IconSmall, "小图标", []),
-                    new(FenceMenuItemKind.IconMedium, "中图标", []),
-                    new(FenceMenuItemKind.IconLarge, "大图标", []),
+                    new(FenceMenuItemKind.IconSmall, "卡片小尺寸", []),
+                    new(FenceMenuItemKind.IconMedium, "卡片中尺寸", []),
+                    new(FenceMenuItemKind.IconLarge, "卡片大尺寸", []),
                     new(FenceMenuItemKind.ToggleLabels, "显示名称", [])
                 ]),
             new(

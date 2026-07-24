@@ -231,6 +231,29 @@ public sealed class DesktopWindowLayerTests
     }
 
     [Fact]
+    public void ChooseDesktopLayerInsertAfter_KeepsSameProcessAuxiliaryWindowAboveDesktopLayer()
+    {
+        var self = new IntPtr(10);
+        var auxiliary = new IntPtr(11);
+        var candidates = new[]
+        {
+            new DesktopZOrderCandidate(
+                auxiliary,
+                "HwndWrapper[DesktopBeautifier;;settings]",
+                Environment.ProcessId,
+                true,
+                640,
+                520),
+            new DesktopZOrderCandidate(self, "HwndWrapper[DesktopBeautifier;;desktop]", Environment.ProcessId, true, 3200, 1000),
+            new DesktopZOrderCandidate(new IntPtr(4), "Shell_TrayWnd", 103, true, 1600, 48)
+        };
+
+        var insertAfter = DesktopWindowLayer.ChooseDesktopLayerInsertAfter(self, candidates);
+
+        Assert.Equal(auxiliary, insertAfter);
+    }
+
+    [Fact]
     public void NeedsDesktopLayerZOrderRepair_ReturnsTrueWhenApplicationIsBelowDesktopLayer()
     {
         var self = new IntPtr(10);
@@ -239,6 +262,25 @@ public sealed class DesktopWindowLayerTests
             new DesktopZOrderCandidate(new IntPtr(1), "Chrome_WidgetWin_1", 101, true, 1200, 900),
             new DesktopZOrderCandidate(self, "HwndWrapper", Environment.ProcessId, true, 3200, 1000),
             new DesktopZOrderCandidate(new IntPtr(2), "CabinetWClass", 102, true, 800, 600)
+        };
+
+        Assert.True(DesktopWindowLayer.NeedsDesktopLayerZOrderRepair(self, candidates));
+    }
+
+    [Fact]
+    public void NeedsDesktopLayerZOrderRepair_ReturnsTrueWhenSameProcessMenuIsBelowDesktopLayer()
+    {
+        var self = new IntPtr(10);
+        var candidates = new[]
+        {
+            new DesktopZOrderCandidate(self, "HwndWrapper[DesktopBeautifier;;desktop]", Environment.ProcessId, true, 3200, 1000),
+            new DesktopZOrderCandidate(
+                new IntPtr(11),
+                "HwndWrapper[DesktopBeautifier;;menu]",
+                Environment.ProcessId,
+                true,
+                190,
+                218)
         };
 
         Assert.True(DesktopWindowLayer.NeedsDesktopLayerZOrderRepair(self, candidates));
@@ -285,7 +327,7 @@ public sealed class DesktopWindowLayerTests
     }
 
     [Fact]
-    public void NeedsDesktopLayerZOrderRepair_IgnoresSameProcessPopupBelowDesktopLayer()
+    public void NeedsDesktopLayerZOrderRepair_RepairsSameProcessPopupBelowDesktopLayer()
     {
         var self = new IntPtr(10);
         var candidates = new[]
@@ -295,6 +337,6 @@ public sealed class DesktopWindowLayerTests
             new DesktopZOrderCandidate(new IntPtr(2), "HwndWrapper", Environment.ProcessId, true, 360, 600)
         };
 
-        Assert.False(DesktopWindowLayer.NeedsDesktopLayerZOrderRepair(self, candidates));
+        Assert.True(DesktopWindowLayer.NeedsDesktopLayerZOrderRepair(self, candidates));
     }
 }

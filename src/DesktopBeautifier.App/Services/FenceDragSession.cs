@@ -25,6 +25,19 @@ public sealed class FenceDragSession
         _hasPendingFrame = true;
     }
 
+    public void UpdateResizeFromPointer(
+        double startX,
+        double startY,
+        double currentX,
+        double currentY)
+    {
+        Update(InitialBounds with
+        {
+            Width = InitialBounds.Width + currentX - startX,
+            Height = InitialBounds.Height + currentY - startY
+        });
+    }
+
     public bool TryTakeFrame(TimeSpan renderingTime, out FenceBounds bounds)
     {
         bounds = LatestBounds;

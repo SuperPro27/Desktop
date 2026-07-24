@@ -3,11 +3,17 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
+using DesktopBeautifier.Models;
 using WpfPoint = System.Windows.Point;
 
 namespace DesktopBeautifier.Services;
 
-public sealed class ShellContextMenuService
+public interface IShellContextMenuService
+{
+    bool TryShow(ShellItemIdentity identity, Window owner, WpfPoint screenPoint, out ShellContextMenuAction action);
+}
+
+public sealed class ShellContextMenuService : IShellContextMenuService
 {
     private const uint CmfNormal = 0x00000000;
     private const uint TpmRightButton = 0x0002;
@@ -17,8 +23,18 @@ public sealed class ShellContextMenuService
     private const uint MfString = 0x00000000;
     private const int SwShownormal = 1;
     private const int WmNull = 0x0000;
+    private const int WmDrawItem = 0x002B;
+    private const int WmMeasureItem = 0x002C;
+    private const int WmInitMenuPopup = 0x0117;
+    private const int WmMenuChar = 0x0120;
     private const uint RenameCommandId = 0x7FFF;
     private int _isWarm;
+    private readonly IShellItemResolver _resolver;
+
+    public ShellContextMenuService(IShellItemResolver? resolver = null)
+    {
+        _resolver = resolver ?? new ShellItemResolver();
+    }
 
     public static ShellContextMenuPopupPolicy PopupPolicy { get; } = new(
         RequiresForegroundOwner: true,
@@ -33,6 +49,15 @@ public sealed class ShellContextMenuService
     public bool TryShow(string path, Window owner, WpfPoint screenPoint)
     {
         return TryShow(path, owner, screenPoint, out _);
+    }
+
+    public bool TryShow(
+        ShellItemIdentity identity,
+        Window owner,
+        WpfPoint screenPoint,
+        out ShellContextMenuAction action)
+    {
+        return TryShowCore(identity, owner, screenPoint, out action);
     }
 
     public bool IsWarm => Volatile.Read(ref _isWarm) == 1;
@@ -115,38 +140,50 @@ public sealed class ShellContextMenuService
 
     public bool TryShow(string path, Window owner, WpfPoint screenPoint, out ShellContextMenuAction action)
     {
-        if (!File.Exists(path) && !Directory.Exists(path))
-        {
-            action = ShellContextMenuAction.None;
-            return false;
-        }
+        return TryShowCore(ShellItemIdentity.FromFileSystemPath(path), owner, screenPoint, out action);
+    }
 
+    private bool TryShowCore(
+        ShellItemIdentity identity,
+        Window owner,
+        WpfPoint screenPoint,
+        out ShellContextMenuAction action)
+    {
         action = ShellContextMenuAction.None;
-        var pidl = IntPtr.Zero;
         var hmenu = IntPtr.Zero;
         IShellFolder? shellFolder = null;
         IContextMenu? contextMenu = null;
+        IContextMenu2? contextMenu2 = null;
+        IContextMenu3? contextMenu3 = null;
+        HwndSource? ownerSource = null;
+        HwndSourceHook? messageHook = null;
 
         try
         {
             var hwnd = new WindowInteropHelper(owner).Handle;
-            var attributes = 0u;
-            if (SHParseDisplayName(path, IntPtr.Zero, out pidl, 0, out attributes) != 0 || pidl == IntPtr.Zero)
+            if (!_resolver.TryResolve(identity, out var resolved) || resolved is null)
             {
                 return false;
             }
 
-            var shellFolderId = typeof(IShellFolder).GUID;
-            if (SHBindToParent(pidl, ref shellFolderId, out shellFolder, out var childPidl) != 0)
+            using (resolved)
             {
-                return false;
-            }
+                var shellFolderId = typeof(IShellFolder).GUID;
+                if (SHBindToParent(
+                        resolved.Pidl.DangerousGetHandle(),
+                        ref shellFolderId,
+                        out shellFolder,
+                        out var childPidl) != 0)
+                {
+                    return false;
+                }
 
-            var contextMenuId = typeof(IContextMenu).GUID;
-            var childPidls = new[] { childPidl };
-            if (shellFolder.GetUIObjectOf(hwnd, 1, childPidls, ref contextMenuId, IntPtr.Zero, out contextMenu) != 0)
-            {
-                return false;
+                var contextMenuId = typeof(IContextMenu).GUID;
+                var childPidls = new[] { childPidl };
+                if (shellFolder.GetUIObjectOf(hwnd, 1, childPidls, ref contextMenuId, IntPtr.Zero, out contextMenu) != 0)
+                {
+                    return false;
+                }
             }
 
             hmenu = CreatePopupMenu();
@@ -163,6 +200,36 @@ public sealed class ShellContextMenuService
             }
             InsertMenu(hmenu, CustomCommands.RenameInsertPosition, MfByPosition | MfString, RenameCommandId, CustomCommands.RenameLabel);
             InsertMenu(hmenu, CustomCommands.SeparatorInsertPosition, MfByPosition | MfSeparator, 0, null);
+
+            contextMenu3 = contextMenu as IContextMenu3;
+            contextMenu2 = contextMenu as IContextMenu2;
+            ownerSource = HwndSource.FromHwnd(hwnd);
+            if (ownerSource is not null && (contextMenu2 is not null || contextMenu3 is not null))
+            {
+                messageHook = (IntPtr _, int message, IntPtr wParam, IntPtr lParam, ref bool handled) =>
+                {
+                    if (!IsContextMenuMessage(message))
+                    {
+                        return IntPtr.Zero;
+                    }
+
+                    if (contextMenu3 is not null &&
+                        contextMenu3.HandleMenuMsg2((uint)message, wParam, lParam, out var result) == 0)
+                    {
+                        handled = true;
+                        return result;
+                    }
+
+                    if (contextMenu2 is not null &&
+                        contextMenu2.HandleMenuMsg((uint)message, wParam, lParam) == 0)
+                    {
+                        handled = true;
+                    }
+
+                    return IntPtr.Zero;
+                };
+                ownerSource.AddHook(messageHook);
+            }
 
             SetForegroundWindow(hwnd);
             var command = TrackPopupMenuEx(
@@ -201,6 +268,11 @@ public sealed class ShellContextMenuService
         }
         finally
         {
+            if (ownerSource is not null && messageHook is not null)
+            {
+                ownerSource.RemoveHook(messageHook);
+            }
+
             if (hmenu != IntPtr.Zero)
             {
                 DestroyMenu(hmenu);
@@ -216,11 +288,12 @@ public sealed class ShellContextMenuService
                 Marshal.ReleaseComObject(shellFolder);
             }
 
-            if (pidl != IntPtr.Zero)
-            {
-                Marshal.FreeCoTaskMem(pidl);
-            }
         }
+    }
+
+    private static bool IsContextMenuMessage(int message)
+    {
+        return message is WmDrawItem or WmMeasureItem or WmInitMenuPopup or WmMenuChar;
     }
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
@@ -322,6 +395,29 @@ public sealed class ShellContextMenuService
 
         [PreserveSig]
         int GetCommandString(UIntPtr idcmd, uint uflags, uint reserved, IntPtr commandString, int cch);
+    }
+
+    [ComImport]
+    [Guid("000214F4-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IContextMenu2
+    {
+        [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint firstCommand, uint lastCommand, uint flags);
+        [PreserveSig] int InvokeCommand(ref CMINVOKECOMMANDINFO command);
+        [PreserveSig] int GetCommandString(UIntPtr command, uint flags, uint reserved, IntPtr commandString, int length);
+        [PreserveSig] int HandleMenuMsg(uint message, IntPtr wParam, IntPtr lParam);
+    }
+
+    [ComImport]
+    [Guid("BCFCE0A0-EC17-11D0-8D10-00A0C90F2719")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IContextMenu3
+    {
+        [PreserveSig] int QueryContextMenu(IntPtr menu, uint index, uint firstCommand, uint lastCommand, uint flags);
+        [PreserveSig] int InvokeCommand(ref CMINVOKECOMMANDINFO command);
+        [PreserveSig] int GetCommandString(UIntPtr command, uint flags, uint reserved, IntPtr commandString, int length);
+        [PreserveSig] int HandleMenuMsg(uint message, IntPtr wParam, IntPtr lParam);
+        [PreserveSig] int HandleMenuMsg2(uint message, IntPtr wParam, IntPtr lParam, out IntPtr result);
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Ansi)]

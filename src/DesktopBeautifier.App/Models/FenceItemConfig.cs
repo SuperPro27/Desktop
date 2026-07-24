@@ -14,11 +14,28 @@ public sealed class FenceItemConfig : INotifyPropertyChanged
     private double _canvasX = 28;
     private double _canvasY = 28;
     private ImageSource? _iconSource;
+    private ShellItemIdentity _shellIdentity = new();
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Kind { get; set; } = "file";
+    public ShellItemIdentity ShellIdentity
+    {
+        get => _shellIdentity;
+        set
+        {
+            value ??= new ShellItemIdentity();
+            if (ReferenceEquals(_shellIdentity, value))
+            {
+                return;
+            }
+
+            _shellIdentity = value;
+            OnPropertyChanged();
+        }
+    }
+
     [JsonIgnore]
     public string MonitorId { get; set; } = "primary";
     [JsonIgnore]

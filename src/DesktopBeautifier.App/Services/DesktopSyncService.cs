@@ -8,14 +8,14 @@ public static class DesktopSyncService
         AppConfig config,
         IEnumerable<FenceItemConfig> desktopItems)
     {
-        var fencedPaths = config.Fences
+        var fencedIdentities = config.Fences
             .SelectMany(fence => fence.Items)
-            .Select(item => item.Path)
+            .Select(ShellItemIdentityComparer.EffectiveName)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
         foreach (var desktopItem in desktopItems)
         {
-            if (fencedPaths.Contains(desktopItem.Path))
+            if (fencedIdentities.Contains(ShellItemIdentityComparer.EffectiveName(desktopItem)))
             {
                 continue;
             }
@@ -25,6 +25,7 @@ public static class DesktopSyncService
                 Id = desktopItem.Id,
                 Kind = desktopItem.Kind,
                 Path = desktopItem.Path,
+                ShellIdentity = desktopItem.ShellIdentity.Clone(),
                 DisplayName = desktopItem.DisplayName,
                 CoverImagePath = desktopItem.CoverImagePath
             };

@@ -24,13 +24,19 @@ public partial class MainWindow : Window
     private readonly AppConfig _config;
     private readonly DebouncedAction _saveDebounced;
     private readonly DesktopScanner _desktopScanner;
+    private readonly DesktopLayoutSyncCoordinator _desktopLayoutSync;
     private readonly DesktopFolderWatcher _desktopFolderWatcher;
     private readonly DesktopWindowLayer _desktopWindowLayer = new();
     private readonly MonitorLayoutService _monitorLayoutService = new();
+    private readonly MonitorTopologyStabilizer _monitorTopologyStabilizer;
+    private readonly DispatcherTimer _displaySettingsDebounceTimer;
+    private DesktopLayout _currentDesktopLayout;
     private readonly DispatcherTimer? _desktopLayerMaintenanceTimer;
     private readonly DispatcherTimer _showDesktopRecoveryTimer;
     private readonly FileLauncher _launcher = new();
     private readonly ShellContextMenuService _shellContextMenu = new();
+    private readonly IShellItemCommandService _shellItemCommands = new ShellItemCommandService();
+    private readonly IShellDragDropService _shellDragDrop = new ShellDragDropService();
     private readonly ShellContextMenuWarmupService _shellContextMenuWarmup;
     private readonly ContextMenuCoordinator _contextMenuCoordinator = new();
     private readonly DesktopClipboardService _clipboard = new();
@@ -52,6 +58,7 @@ public partial class MainWindow : Window
     private bool _suppressVirtualClick;
     private bool _isDesktopDragSurfaceActive;
     private bool _desktopKeyboardSessionActive;
+    private System.Windows.Point _desktopMenuInvocationPosition;
     private bool _hasWarmedFenceMenu;
     private System.DateTime _lastIconDragOverTrigger = System.DateTime.MinValue;
     private volatile bool _hasSelectedItem;
@@ -64,9 +71,15 @@ public partial class MainWindow : Window
     private const double CoverMenuWidth = 132;
     private const double CoverMenuHeight = 78;
     private const double DesktopMenuWidth = 190;
-    private const double DesktopMenuHeight = 184;
+    private const double DesktopMenuHeight = 218;
 
-    public MainWindow(MainViewModel viewModel, ConfigStore store, AppConfig config, DesktopScanner desktopScanner)
+    public MainWindow(
+        MainViewModel viewModel,
+        ConfigStore store,
+        AppConfig config,
+        DesktopScanner desktopScanner,
+        DesktopLayoutSyncCoordinator desktopLayoutSync,
+        DesktopLayout startupLayout)
     {
         _shellContextMenuWarmup = new ShellContextMenuWarmupService(_shellContextMenu);
         InitializeComponent();
@@ -74,6 +87,14 @@ public partial class MainWindow : Window
         _store = store;
         _config = config;
         _desktopScanner = desktopScanner;
+        _desktopLayoutSync = desktopLayoutSync;
+        _currentDesktopLayout = startupLayout;
+        _monitorTopologyStabilizer = new MonitorTopologyStabilizer(_monitorLayoutService);
+        _displaySettingsDebounceTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(500)
+        };
+        _displaySettingsDebounceTimer.Tick += OnDisplaySettingsDebounceTimerTick;
         ApplyTheme();
         _saveDebounced = new DebouncedAction(TimeSpan.FromMilliseconds(500), () => _store.SaveAsync(_config));
         _desktopFolderWatcher = DesktopFolderWatcher.CreateDefault(SyncDesktopItemsFromWatcherAsync);
@@ -113,9 +134,65 @@ public partial class MainWindow : Window
         _saveDebounced.Trigger();
     }
 
+    public void RefreshNativeDesktopItemImages()
+    {
+        QueueItemImageWarmup();
+    }
+
+    public bool MoveDesktopItemToFence(FenceViewModel fence, string desktopItemId)
+    {
+        if (DataContext is not MainViewModel viewModel ||
+            !viewModel.MoveDesktopItemToFence(fence.Id, desktopItemId, out var targetItem) ||
+            targetItem is null)
+        {
+            return false;
+        }
+
+        QueueItemImageWarmup([CreateImageRequest(targetItem, fence.ViewMode)]);
+        RequestSave();
+        return true;
+    }
+
+    public bool MoveFenceItemToFence(
+        string sourceFenceId,
+        string sourceItemId,
+        FenceViewModel targetFence)
+    {
+        if (DataContext is not MainViewModel viewModel ||
+            !viewModel.MoveFenceItemToFence(
+                sourceFenceId,
+                sourceItemId,
+                targetFence.Id,
+                out var targetItem) ||
+            targetItem is null)
+        {
+            return false;
+        }
+
+        QueueItemImageWarmup([CreateImageRequest(targetItem, targetFence.ViewMode)]);
+        RequestSave();
+        return true;
+    }
+
+    public void RefreshFenceItemImage(FenceViewModel fence, FenceItemConfig item)
+    {
+        QueueItemImageWarmup([CreateImageRequest(item, fence.ViewMode)]);
+    }
+
     public void ApplyTheme()
     {
         ThemeStyleService.ApplyToResources(Resources, _config.Theme);
+    }
+
+    public void SetVirtualDesktopActive(bool active)
+    {
+        var visibility = active ? Visibility.Visible : Visibility.Collapsed;
+        LooseDesktopItems.Visibility = visibility;
+        DesktopFences.Visibility = visibility;
+        if (!active && DataContext is MainViewModel viewModel)
+        {
+            viewModel.ClearSelection();
+        }
     }
 
     public void StartShellContextMenuWarmup(IEnumerable<FenceItemConfig> desktopItems)
@@ -153,7 +230,7 @@ public partial class MainWindow : Window
         {
             _suppressVirtualClick = true;
             _virtualDragItem = null;
-            _launcher.Open(item.Path);
+            _launcher.Open(item.ShellIdentity, new WindowInteropHelper(this).Handle);
             e.Handled = true;
             return;
         }
@@ -184,10 +261,14 @@ public partial class MainWindow : Window
         SetDesktopDragSurfaceActive(true);
         try
         {
-            System.Windows.DragDrop.DoDragDrop(
-                dragSource,
-                FenceDragData.CreateVirtualDesktopItemData(_virtualDragItem),
-                System.Windows.DragDropEffects.Move);
+            var result = _shellDragDrop.DoDragDrop(_virtualDragItem);
+            if (!result.Started)
+            {
+                System.Windows.DragDrop.DoDragDrop(
+                    dragSource,
+                    FenceDragData.CreateVirtualDesktopItemData(_virtualDragItem),
+                    System.Windows.DragDropEffects.Move);
+            }
         }
         finally
         {
@@ -292,6 +373,7 @@ public partial class MainWindow : Window
     public void ShowWindowOnPrimary(Window window)
     {
         PreparePrimaryWindow(window);
+        window.Owner ??= this;
         window.Show();
         ScheduleDesktopLayerZOrderRestore();
     }
@@ -414,6 +496,7 @@ public partial class MainWindow : Window
 
     private void ShowDesktopMenu(System.Windows.Point position)
     {
+        _desktopMenuInvocationPosition = position;
         CloseFenceMenu("desktop menu opened");
         CloseCoverMenu("desktop menu opened");
         CloseFastItemMenu();
@@ -428,9 +511,14 @@ public partial class MainWindow : Window
 
     private void PrepareDesktopMenu(System.Windows.Point position)
     {
-        var menu = DesktopMenuModel.Create(_config.HideNativeDesktopIcons, _config.StartWithWindows);
+        var menu = DesktopMenuModel.Create(
+            _config.HideNativeDesktopIcons,
+            _config.StartWithWindows,
+            _config.NativeDesktopLayout.AutoArrangeLooseDesktopIcons);
         DesktopNewFenceButton.Content = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.NewFence).Label;
         DesktopRefreshButton.Content = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.RefreshDesktop).Label;
+        DesktopAutoArrangeButton.Content = FormatCheckedMenuLabel(
+            menu.Items.Single(item => item.Kind == DesktopMenuItemKind.ToggleAutoArrangeDesktopIcons));
         DesktopSettingsButton.Content = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.Settings).Label;
 
         var showIcons = menu.Items.Single(item => item.Kind == DesktopMenuItemKind.ToggleNativeDesktopIcons);
@@ -564,7 +652,10 @@ public partial class MainWindow : Window
         e.Handled = true;
 
         var screenPoint = PointToScreen(e.GetPosition(this));
-        ShowFastItemMenu(item, screenPoint);
+        if (!ShowNativeMoreOptions(item, screenPoint))
+        {
+            ShowFastItemMenu(item, screenPoint);
+        }
     }
 
     private void OnDesktopSurfaceMouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
@@ -723,11 +814,17 @@ public partial class MainWindow : Window
     private FenceBounds GetDesktopIconDropBounds(System.Windows.DragEventArgs e)
     {
         var position = e.GetPosition(this);
+        var itemWidth = DataContext is MainViewModel viewModel
+            ? viewModel.LooseDesktopItemWidth
+            : DesktopIconWidth;
+        var itemHeight = DataContext is MainViewModel currentViewModel
+            ? currentViewModel.LooseDesktopItemHeight
+            : DesktopIconHeight;
         return new FenceBounds(
-            position.X - DesktopIconWidth / 2,
-            position.Y - DesktopIconHeight / 2,
-            DesktopIconWidth,
-            DesktopIconHeight);
+            position.X - itemWidth / 2,
+            position.Y - itemHeight / 2,
+            itemWidth,
+            itemHeight);
     }
 
     protected override void OnClosed(EventArgs e)
@@ -735,6 +832,8 @@ public partial class MainWindow : Window
         SourceInitialized -= OnSourceInitialized;
         StateChanged -= OnWindowStateChanged;
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        _displaySettingsDebounceTimer.Stop();
+        _displaySettingsDebounceTimer.Tick -= OnDisplaySettingsDebounceTimerTick;
         _desktopLayerMaintenanceTimer?.Stop();
         _showDesktopRecoveryTimer.Stop();
         _showDesktopRecoveryTimer.Tick -= OnShowDesktopRecoveryTimerTick;
@@ -753,13 +852,25 @@ public partial class MainWindow : Window
     {
         Dispatcher.BeginInvoke(() =>
         {
-            var bounds = ApplyCurrentDesktopLayout();
-            ClearSnapGuides();
-            if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))
-            {
-                WriteLayerTrace(_desktopWindowLayer.LastStatus);
-            }
-        }, DispatcherPriority.Send);
+            _displaySettingsDebounceTimer.Stop();
+            _displaySettingsDebounceTimer.Start();
+        }, DispatcherPriority.Background);
+    }
+
+    private async void OnDisplaySettingsDebounceTimerTick(object? sender, EventArgs e)
+    {
+        _displaySettingsDebounceTimer.Stop();
+        var expectedMonitorCount = Math.Max(
+            _currentDesktopLayout.WorkAreas.Count,
+            _config.MonitorLayout.WorkAreas.Count);
+        _currentDesktopLayout = await _monitorTopologyStabilizer
+            .GetStableSnapshotAsync(expectedMonitorCount);
+        var bounds = ApplyCurrentDesktopLayout();
+        ClearSnapGuides();
+        if (!_desktopWindowLayer.ReattachIfNeeded(this, bounds))
+        {
+            WriteLayerTrace(_desktopWindowLayer.LastStatus);
+        }
     }
 
     private void OnSourceInitialized(object? sender, EventArgs e)
@@ -803,7 +914,7 @@ public partial class MainWindow : Window
 
     private DesktopLayout GetCurrentWpfDesktopLayout()
     {
-        return _monitorLayoutService.GetCurrentLayout();
+        return _currentDesktopLayout;
     }
 
     private void PreparePrimaryWindow(Window window)
@@ -1173,15 +1284,46 @@ public partial class MainWindow : Window
         CloseDesktopMenu("new fence command");
         if (DataContext is MainViewModel mainViewModel)
         {
-            mainViewModel.AddFence();
+            mainViewModel.AddFence(ResolveMonitorIdForCanvasPoint(_desktopMenuInvocationPosition));
             RequestSave();
         }
+    }
+
+    private string ResolveMonitorIdForCanvasPoint(System.Windows.Point point)
+    {
+        var layout = GetCurrentWpfDesktopLayout();
+        return layout.WorkAreas
+            .Select(area => new
+            {
+                Area = area,
+                Bounds = DesktopCoordinateMapper.GetMonitorCanvasBounds(area, layout)
+            })
+            .FirstOrDefault(candidate =>
+                point.X >= candidate.Bounds.X &&
+                point.X < candidate.Bounds.X + candidate.Bounds.Width &&
+                point.Y >= candidate.Bounds.Y &&
+                point.Y < candidate.Bounds.Y + candidate.Bounds.Height)
+            ?.Area.MonitorId ??
+            layout.PrimaryMonitorId;
     }
 
     private async void OnDesktopMenuRefreshClick(object sender, RoutedEventArgs e)
     {
         CloseDesktopMenu("refresh command");
         await SyncDesktopItemsFromScannerAsync();
+    }
+
+    private void OnDesktopMenuAutoArrangeClick(object sender, RoutedEventArgs e)
+    {
+        CloseDesktopMenu("auto arrange command");
+        if (DataContext is not MainViewModel viewModel)
+        {
+            return;
+        }
+
+        viewModel.SetAutoArrangeLooseDesktopIcons(
+            !_config.NativeDesktopLayout.AutoArrangeLooseDesktopIcons);
+        RequestSave();
     }
 
     private void OnDesktopMenuSettingsClick(object sender, RoutedEventArgs e)
@@ -1486,7 +1628,7 @@ public partial class MainWindow : Window
                 _clipboard.SetFiles([selectedItem.Item.Path], move: true);
                 break;
             case DesktopKeyboardCommand.Open:
-                _launcher.Open(selectedItem.Item.Path);
+                _launcher.Open(selectedItem.Item.ShellIdentity, new WindowInteropHelper(this).Handle);
                 break;
         }
     }
@@ -1746,6 +1888,9 @@ public partial class MainWindow : Window
                 {
                     if (DataContext is MainViewModel viewModel && viewModel.SyncDesktopItems(result))
                     {
+                        _desktopLayoutSync.ImportUnresolvedItems(
+                            viewModel,
+                            GetCurrentWpfDesktopLayout());
                         QueueItemImageWarmup();
                         RequestSave();
                     }
@@ -1778,7 +1923,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        var result = DesktopItemRenameService.TryRename(item.Path, dialog.ItemName);
+        var owner = new WindowInteropHelper(this).Handle;
+        var result = _shellItemCommands.Rename(item.ShellIdentity, dialog.ItemName, owner);
+        if (!result.Succeeded &&
+            string.Equals(result.ErrorMessage, "无法解析该 Shell 项目。", StringComparison.Ordinal) &&
+            !string.IsNullOrWhiteSpace(item.Path))
+        {
+            var fallback = DesktopItemRenameService.TryRename(item.Path, dialog.ItemName);
+            if (fallback.Succeeded)
+            {
+                result = new ShellItemCommandResult(
+                    true,
+                    false,
+                    ShellItemIdentity.FromFileSystemPath(fallback.NewPath),
+                    fallback.DisplayName,
+                    null);
+            }
+        }
+
         if (!result.Succeeded)
         {
             if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
@@ -1789,10 +1951,21 @@ public partial class MainWindow : Window
             return;
         }
 
-        item.Path = result.NewPath;
-        item.DisplayName = result.DisplayName;
+        var oldPath = item.Path;
+        if (DataContext is MainViewModel viewModel)
+        {
+            viewModel.UpdateItemIdentity(item, result.Identity, result.DisplayName);
+        }
+        else
+        {
+            item.ShellIdentity = result.Identity.Clone();
+            item.Path = result.Identity.FileSystemPath ?? result.Identity.ParsingName;
+            item.DisplayName = result.DisplayName;
+        }
+
         RequestSave();
-        ScheduleDesktopSync(result.NewPath);
+        ScheduleDesktopSync(oldPath);
+        ScheduleDesktopSync(item.Path);
     }
 
     public void ShowFastItemMenu(FenceItemConfig item, System.Windows.Point screenPoint)
@@ -1804,7 +1977,7 @@ public partial class MainWindow : Window
 
         var menu = new ContextMenu();
         var labels = ShellFallbackMenuLabels.Create();
-        menu.Items.Add(CreateMenuItem(labels[0], () => _launcher.Open(item.Path)));
+        menu.Items.Add(CreateMenuItem(labels[0], () => _launcher.Open(item.ShellIdentity, new WindowInteropHelper(this).Handle)));
         menu.Items.Add(CreateMenuItem(labels[1], () => RenameItem(item)));
         menu.Items.Add(CreateMenuItem(labels[2], () => OpenContainingFolder(item.Path)));
         menu.Items.Add(CreateMenuItem(labels[3], () => OpenProperties(item.Path)));
@@ -1879,9 +2052,17 @@ public partial class MainWindow : Window
         }
     }
 
-    private static ItemImageLoadRequest CreateImageRequest(FenceItemConfig item, string? viewMode)
+    private ItemImageLoadRequest CreateImageRequest(FenceItemConfig item, string? viewMode)
     {
-        return new ItemImageLoadRequest(item, item.Path, item.CoverImagePath, viewMode);
+        var desiredPixels = viewMode is "cover-card" or "wide-card"
+            ? 128
+            : Math.Clamp(_config.NativeDesktopLayout.IconPixels, 16, 256);
+        return new ItemImageLoadRequest(
+            item,
+            item.Path,
+            item.CoverImagePath,
+            viewMode,
+            desiredPixels);
     }
 
     private void CloseFastItemMenu()
@@ -1895,7 +2076,7 @@ public partial class MainWindow : Window
         _contextMenuCoordinator.Close(DesktopContextMenuKind.FastItem);
     }
 
-    private void ShowNativeMoreOptions(FenceItemConfig item, System.Windows.Point screenPoint)
+    private bool ShowNativeMoreOptions(FenceItemConfig item, System.Windows.Point screenPoint)
     {
         var position = PointFromScreen(screenPoint);
         var owner = new Window
@@ -1915,11 +2096,17 @@ public partial class MainWindow : Window
         {
             owner.Show();
             owner.Activate();
-            if (_shellContextMenu.TryShow(item.Path, owner, screenPoint, out var action) &&
-                action == ShellContextMenuAction.Rename)
+            if (!_shellContextMenu.TryShow(item.ShellIdentity, owner, screenPoint, out var action))
+            {
+                return false;
+            }
+
+            if (action == ShellContextMenuAction.Rename)
             {
                 RenameItem(item);
             }
+
+            return true;
         }
         finally
         {

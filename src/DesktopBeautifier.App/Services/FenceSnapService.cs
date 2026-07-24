@@ -39,7 +39,16 @@ public static class FenceSnapService
         var resized = EnsureSafeSize(requestedBounds, desktopWidth, desktopHeight, snapOptions);
         if (mode == FenceSnapMode.Resize)
         {
-            return AdjustResizeWithGuides(resized, desktopWidth, desktopHeight, siblingFences, snapOptions, guides);
+            resized = state?.ApplyResize(resized, guides, snapOptions) ?? resized;
+            var result = AdjustResizeWithGuides(
+                resized,
+                desktopWidth,
+                desktopHeight,
+                siblingFences,
+                snapOptions,
+                guides);
+            state?.UpdateResize(requestedBounds, result.Bounds, result.Guides);
+            return result;
         }
 
         resized = state?.Apply(resized, guides, snapOptions) ?? resized;
@@ -70,21 +79,33 @@ public static class FenceSnapService
         FenceSnapOptions options,
         List<SnapGuide> guides)
     {
-        var width = bounds.Width;
-        var height = bounds.Height;
-        var right = bounds.X + width;
-        var bottom = bounds.Y + height;
+        ResizeSnapCandidate? widthCandidate = null;
+        ResizeSnapCandidate? heightCandidate = null;
+        var requestedRight = bounds.X + bounds.Width;
+        var requestedBottom = bounds.Y + bounds.Height;
 
-        if (desktopWidth > 0 && Math.Abs(right - desktopWidth) <= options.DesktopEdgeDistance)
+        if (desktopWidth > 0)
         {
-            width = Math.Max(options.MinWidth, desktopWidth - bounds.X);
-            AddGuide(guides, SnapGuideOrientation.Vertical, desktopWidth, SnapGuideKind.DesktopEdge, desktopHeight);
+            ConsiderResizeCandidate(
+                ref widthCandidate,
+                requestedRight,
+                bounds.X,
+                desktopWidth,
+                options.MinWidth,
+                options.DesktopEdgeDistance,
+                SnapGuideKind.DesktopEdge);
         }
 
-        if (desktopHeight > 0 && Math.Abs(bottom - desktopHeight) <= options.DesktopEdgeDistance)
+        if (desktopHeight > 0)
         {
-            height = Math.Max(options.MinHeight, desktopHeight - bounds.Y);
-            AddGuide(guides, SnapGuideOrientation.Horizontal, desktopHeight, SnapGuideKind.DesktopEdge, desktopWidth);
+            ConsiderResizeCandidate(
+                ref heightCandidate,
+                requestedBottom,
+                bounds.Y,
+                desktopHeight,
+                options.MinHeight,
+                options.DesktopEdgeDistance,
+                SnapGuideKind.DesktopEdge);
         }
 
         foreach (var sibling in siblingFences)
@@ -93,21 +114,22 @@ public static class FenceSnapService
             var siblingRight = sibling.X + sibling.Width;
             var siblingTop = sibling.Y;
             var siblingBottom = sibling.Y + sibling.Height;
-            width = SnapResizeEnd(width, bounds.X, siblingLeft, options.MinWidth, options.FenceEdgeDistance, out var xGuide)
-                ?? SnapResizeEnd(width, bounds.X, siblingRight, options.MinWidth, options.FenceEdgeDistance, out xGuide)
-                ?? width;
-            if (xGuide is not null)
-            {
-                AddGuide(guides, SnapGuideOrientation.Vertical, xGuide.Value, SnapGuideKind.FenceEdge, desktopHeight);
-            }
+            ConsiderResizeCandidate(ref widthCandidate, requestedRight, bounds.X, siblingLeft, options.MinWidth, options.FenceEdgeDistance, SnapGuideKind.FenceEdge);
+            ConsiderResizeCandidate(ref widthCandidate, requestedRight, bounds.X, siblingRight, options.MinWidth, options.FenceEdgeDistance, SnapGuideKind.FenceEdge);
+            ConsiderResizeCandidate(ref heightCandidate, requestedBottom, bounds.Y, siblingTop, options.MinHeight, options.FenceEdgeDistance, SnapGuideKind.FenceEdge);
+            ConsiderResizeCandidate(ref heightCandidate, requestedBottom, bounds.Y, siblingBottom, options.MinHeight, options.FenceEdgeDistance, SnapGuideKind.FenceEdge);
+        }
 
-            height = SnapResizeEnd(height, bounds.Y, siblingTop, options.MinHeight, options.FenceEdgeDistance, out var yGuide)
-                ?? SnapResizeEnd(height, bounds.Y, siblingBottom, options.MinHeight, options.FenceEdgeDistance, out yGuide)
-                ?? height;
-            if (yGuide is not null)
-            {
-                AddGuide(guides, SnapGuideOrientation.Horizontal, yGuide.Value, SnapGuideKind.FenceEdge, desktopWidth);
-            }
+        var width = widthCandidate?.Size ?? bounds.Width;
+        var height = heightCandidate?.Size ?? bounds.Height;
+        if (widthCandidate is { } horizontal)
+        {
+            AddGuide(guides, SnapGuideOrientation.Vertical, horizontal.Guide, horizontal.Kind, desktopHeight);
+        }
+
+        if (heightCandidate is { } vertical)
+        {
+            AddGuide(guides, SnapGuideOrientation.Horizontal, vertical.Guide, vertical.Kind, desktopWidth);
         }
 
         var clamped = ClampResizeFromOrigin(bounds.X, bounds.Y, width, height, desktopWidth, desktopHeight, options);
@@ -263,30 +285,37 @@ public static class FenceSnapService
         }
     }
 
-    private static double? SnapResizeEnd(
-        double size,
+    private static void ConsiderResizeCandidate(
+        ref ResizeSnapCandidate? current,
+        double requestedEnd,
         double origin,
         double target,
         double minSize,
         double distance,
-        out double? guidePosition)
+        SnapGuideKind kind)
     {
-        guidePosition = null;
-        var end = origin + size;
-        if (Math.Abs(end - target) > distance)
+        var candidateDistance = Math.Abs(requestedEnd - target);
+        var size = target - origin;
+        if (candidateDistance > distance || size < minSize)
         {
-            return null;
+            return;
         }
 
-        var snappedSize = target - origin;
-        if (snappedSize < minSize)
+        var candidate = new ResizeSnapCandidate(size, target, candidateDistance, kind);
+        if (current is null ||
+            candidate.Distance < current.Value.Distance - 0.001 ||
+            (Math.Abs(candidate.Distance - current.Value.Distance) < 0.001 &&
+             candidate.Guide < current.Value.Guide))
         {
-            return null;
+            current = candidate;
         }
-
-        guidePosition = target;
-        return snappedSize;
     }
+
+    private readonly record struct ResizeSnapCandidate(
+        double Size,
+        double Guide,
+        double Distance,
+        SnapGuideKind Kind);
 
     private static FenceBounds ClampResizeFromOrigin(
         double x,
@@ -363,6 +392,26 @@ public sealed class FenceSnapState
             : null;
         _yLock = Math.Abs(requested.Y - snapped.Y) >= 0.1
             ? CreateLock(snapped.Y, guides.FirstOrDefault(guide => guide.Orientation == SnapGuideOrientation.Horizontal))
+            : null;
+    }
+
+    public FenceBounds ApplyResize(FenceBounds requested, List<SnapGuide> guides, FenceSnapOptions options)
+    {
+        var releaseDistance = Math.Max(options.DesktopEdgeDistance, options.FenceEdgeDistance) * 1.6;
+        var width = ApplyAxisLock(requested.Width, _xLock, releaseDistance, guides);
+        var height = ApplyAxisLock(requested.Height, _yLock, releaseDistance, guides);
+        return requested with { Width = width, Height = height };
+    }
+
+    public void UpdateResize(FenceBounds requested, FenceBounds snapped, IReadOnlyList<SnapGuide> guides)
+    {
+        var xGuide = guides.FirstOrDefault(guide => guide.Orientation == SnapGuideOrientation.Vertical);
+        var yGuide = guides.FirstOrDefault(guide => guide.Orientation == SnapGuideOrientation.Horizontal);
+        _xLock = Math.Abs(requested.Width - snapped.Width) >= 0.1 && xGuide is not null
+            ? CreateLock(snapped.Width, xGuide)
+            : null;
+        _yLock = Math.Abs(requested.Height - snapped.Height) >= 0.1 && yGuide is not null
+            ? CreateLock(snapped.Height, yGuide)
             : null;
     }
 

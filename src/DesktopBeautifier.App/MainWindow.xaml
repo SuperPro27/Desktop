@@ -1,6 +1,7 @@
 <Window x:Class="DesktopBeautifier.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:system="clr-namespace:System.Windows;assembly=PresentationFramework"
         xmlns:views="clr-namespace:DesktopBeautifier.Views"
         Title="Desktop Beautifier"
         Icon="Assets/AppIcon.ico"
@@ -72,7 +73,8 @@
             PreviewDrop="OnDesktopSurfacePreviewDrop"
             DragOver="OnDesktopSurfaceDragOver"
             Drop="OnDesktopSurfaceDrop">
-        <ItemsControl Canvas.Left="0"
+        <ItemsControl x:Name="LooseDesktopItems"
+                      Canvas.Left="0"
                       Canvas.Top="0"
                       Width="{Binding ActualWidth, ElementName=DesktopSurface}"
                       Height="{Binding ActualHeight, ElementName=DesktopSurface}"
@@ -90,8 +92,8 @@
             </ItemsControl.ItemContainerStyle>
             <ItemsControl.ItemTemplate>
                 <DataTemplate>
-                    <Border Width="86"
-                            Height="100"
+                    <Border Width="{Binding DataContext.LooseDesktopItemWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                            Height="{Binding DataContext.LooseDesktopItemHeight, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                             Margin="4"
                             Padding="4"
                             Style="{StaticResource DesktopIconContainerStyle}"
@@ -101,15 +103,16 @@
                             PreviewMouseRightButtonUp="OnVirtualItemMouseRightButtonUp">
                         <StackPanel>
                             <Image Source="{Binding IconSource}"
-                                   Width="48"
-                                   Height="48"
+                                   Width="{Binding DataContext.LooseDesktopIconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                   Height="{Binding DataContext.LooseDesktopIconPixels, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                    HorizontalAlignment="Center"
                                    Stretch="Uniform"
                                    SnapsToDevicePixels="True"
                                    RenderOptions.BitmapScalingMode="HighQuality" />
                             <TextBlock Text="{Binding DisplayName}"
                                        Foreground="#FFFFFFFF"
-                                       FontSize="11"
+                                       FontFamily="{x:Static system:SystemFonts.IconFontFamily}"
+                                       FontSize="{x:Static system:SystemFonts.IconFontSize}"
                                        TextAlignment="Center"
                                        TextTrimming="CharacterEllipsis"
                                        TextWrapping="Wrap"
@@ -121,7 +124,12 @@
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-        <ItemsControl ItemsSource="{Binding Fences}">
+        <ItemsControl x:Name="DesktopFences"
+                      Canvas.Left="0"
+                      Canvas.Top="0"
+                      Width="{Binding ActualWidth, ElementName=DesktopSurface}"
+                      Height="{Binding ActualHeight, ElementName=DesktopSurface}"
+                      ItemsSource="{Binding Fences}">
             <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                     <Canvas />
@@ -189,6 +197,9 @@
                     <Button x:Name="DesktopRefreshButton"
                             Style="{StaticResource FenceMenuButtonStyle}"
                             Click="OnDesktopMenuRefreshClick" />
+                    <Button x:Name="DesktopAutoArrangeButton"
+                            Style="{StaticResource FenceMenuButtonStyle}"
+                            Click="OnDesktopMenuAutoArrangeClick" />
                     <Button x:Name="DesktopSettingsButton"
                             Style="{StaticResource FenceMenuButtonStyle}"
                             Click="OnDesktopMenuSettingsClick" />
@@ -225,7 +236,7 @@
                             Style="{StaticResource FenceMenuButtonStyle}"
                             MouseEnter="OnFenceMenuSimpleItemMouseEnter"
                             Click="OnFenceMenuRenameClick" />
-                    <Button Content="图标显示  &gt;"
+                    <Button Content="图标与名称  &gt;"
                             Style="{StaticResource FenceMenuButtonStyle}"
                             MouseEnter="OnFenceMenuIconDisplayMouseEnter" />
                     <Button Content="视图模式  &gt;"

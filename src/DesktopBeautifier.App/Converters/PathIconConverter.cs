@@ -36,7 +36,7 @@ public sealed class PathIconConverter : IValueConverter
         throw new NotSupportedException();
     }
 
-    public static ImageSource? LoadImageSource(string path)
+    public static ImageSource? LoadImageSource(string path, int desiredPixels = 128)
     {
         if (string.IsNullOrWhiteSpace(path))
         {
@@ -45,7 +45,7 @@ public sealed class PathIconConverter : IValueConverter
 
         try
         {
-            var cacheKey = CreateCacheKey(path);
+            var cacheKey = CreateCacheKey(path, desiredPixels);
             if (Cache.TryGetValue(cacheKey, out var cached))
             {
                 return cached ?? FallbackImageSource;
@@ -78,7 +78,8 @@ public sealed class PathIconConverter : IValueConverter
 
     private static ImageSource? CreateImageSource(IconCacheKey cacheKey)
     {
-        using var icon = IconService.TryExtractIcon(cacheKey.IconSourcePath, 128);
+        var outputPixels = Math.Clamp(cacheKey.DesiredPixels, 16, 256);
+        using var icon = IconService.TryExtractIcon(cacheKey.IconSourcePath, outputPixels);
         if (icon is null)
         {
             return null;
@@ -87,8 +88,8 @@ public sealed class PathIconConverter : IValueConverter
         var source = Imaging.CreateBitmapSourceFromHIcon(
             icon.Handle,
             System.Windows.Int32Rect.Empty,
-            BitmapSizeOptions.FromWidthAndHeight(128, 128));
-        return IconImageNormalizer.Normalize(source, 128);
+            BitmapSizeOptions.FromWidthAndHeight(outputPixels, outputPixels));
+        return IconImageNormalizer.Normalize(source, outputPixels);
     }
 
     private static ImageSource CreateFallbackImageSource()
@@ -101,14 +102,19 @@ public sealed class PathIconConverter : IValueConverter
         return IconImageNormalizer.Normalize(source, 128);
     }
 
-    private static IconCacheKey CreateCacheKey(string path)
+    private static IconCacheKey CreateCacheKey(string path, int desiredPixels)
     {
         var iconSourcePath = IconService.ResolveIconSourcePath(path);
         var originalStamp = GetFileStamp(path);
         var iconStamp = string.Equals(path, iconSourcePath, StringComparison.OrdinalIgnoreCase)
             ? originalStamp
             : GetFileStamp(iconSourcePath);
-        return new IconCacheKey(path, iconSourcePath, originalStamp, iconStamp);
+        return new IconCacheKey(
+            path,
+            iconSourcePath,
+            originalStamp,
+            iconStamp,
+            Math.Clamp(desiredPixels, 16, 256));
     }
 
     private static FileStamp GetFileStamp(string path)
@@ -137,7 +143,8 @@ public sealed class PathIconConverter : IValueConverter
         string OriginalPath,
         string IconSourcePath,
         FileStamp OriginalStamp,
-        FileStamp IconStamp);
+        FileStamp IconStamp,
+        int DesiredPixels);
 
     private readonly record struct FileStamp(bool Exists, long LastWriteTicks, long Length)
     {

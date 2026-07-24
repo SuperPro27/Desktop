@@ -28,6 +28,9 @@ public partial class App : System.Windows.Application
     private TaskbarWindowChangeMonitor? _taskbarWindowChangeMonitor;
     private TaskbarDynamicStateChangeMonitor? _taskbarDynamicStateChangeMonitor;
     private bool _desktopIconCrashRecoveryStarted;
+    private ConfigStore? _configStore;
+    private AppConfig? _activeConfig;
+    private DesktopLayoutSyncCoordinator? _desktopLayoutSync;
 
     public App()
     {
@@ -66,6 +69,8 @@ public partial class App : System.Windows.Application
         WriteStartupTrace("Load config");
         var store = ConfigStore.CreateDefault();
         var config = await store.LoadAsync();
+        _configStore = store;
+        _activeConfig = config;
         FenceMenuTrace.Configure(config.EnableDiagnostics);
         WriteStartupTrace("Config loaded");
         var startupEnabled = _startupLaunch.IsEnabled();
@@ -83,13 +88,43 @@ public partial class App : System.Windows.Application
 
         WriteStartupTrace("Create MainWindow");
         var viewModel = new MainViewModel(config, desktopItems);
-        var window = new MainWindow(viewModel, store, config, desktopScanner);
-        MainWindow = window;
-        if (config.HideNativeDesktopIcons)
+        _desktopLayoutSync = new DesktopLayoutSyncCoordinator(
+            config,
+            new NativeDesktopLayoutService());
+        var monitorLayoutService = new MonitorLayoutService();
+        var startupLayout = await new MonitorTopologyStabilizer(monitorLayoutService)
+            .GetStableSnapshotAsync(config.MonitorLayout.WorkAreas.Count);
+        var monitorIdentityMigrated = LegacyMonitorIdentityMigration.Migrate(config, startupLayout);
+        viewModel.ApplyDesktopLayout(startupLayout);
+        if (monitorIdentityMigrated)
         {
-            WriteStartupTrace("Hide native desktop icons");
-            HideNativeDesktopIcons();
+            await store.SaveAsync(config);
         }
+        var requestedVirtualDesktop = config.HideNativeDesktopIcons;
+        if (requestedVirtualDesktop)
+        {
+            var backupAvailable =
+                config.NativeDesktopLayout.InitialImportCompleted ||
+                store.EnsureNativeLayoutImportBackup();
+            var syncResult = _desktopLayoutSync.SynchronizeEnteringVirtualDesktop(
+                viewModel,
+                startupLayout,
+                backupAvailable);
+            WriteStartupTrace($"Native desktop layout sync status={syncResult.Status}");
+            if (syncResult.Changed)
+            {
+                await store.SaveAsync(config);
+            }
+        }
+
+        var window = new MainWindow(
+            viewModel,
+            store,
+            config,
+            desktopScanner,
+            _desktopLayoutSync,
+            startupLayout);
+        MainWindow = window;
 
         WriteStartupTrace("Setup tray icon");
         SetupTrayIcon(window, viewModel, config, desktopScanner);
@@ -108,7 +143,13 @@ public partial class App : System.Windows.Application
         _taskbarDynamicStateChangeMonitor.Start();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         WriteStartupTrace("Show MainWindow");
+        window.SetVirtualDesktopActive(false);
         window.Show();
+        ApplyDesktopPresentationMode(window, config, synchronizeLayout: false);
+        if (requestedVirtualDesktop != config.HideNativeDesktopIcons)
+        {
+            window.RequestSave();
+        }
         window.StartShellContextMenuWarmup(desktopItems);
         window.StartFenceMenuWarmup();
         window.StartSteamArtworkWarmup();
@@ -123,6 +164,28 @@ public partial class App : System.Windows.Application
             _taskbarDynamicStateChangeMonitor?.Dispose();
             _taskbarWindowChangeMonitor?.Dispose();
             _systemEffectsController?.Dispose();
+            if (_activeConfig?.HideNativeDesktopIcons == true &&
+                MainWindow is MainWindow { DataContext: MainViewModel viewModel } &&
+                _desktopLayoutSync is not null)
+            {
+                var syncResult = _desktopLayoutSync.ExportVirtualDesktop(
+                    viewModel,
+                    new MonitorLayoutService().GetCurrentLayout());
+                WriteStartupTrace($"Exit native desktop layout sync status={syncResult.Status}");
+                if (syncResult.Changed && _configStore is not null)
+                {
+                    try
+                    {
+                        Task.Run(() => _configStore.SaveAsync(_activeConfig))
+                            .GetAwaiter()
+                            .GetResult();
+                    }
+                    catch
+                    {
+                    }
+                }
+            }
+
             RestoreNativeDesktopIcons();
             UnregisterDesktopIconRecoveryHandlers();
         }
@@ -197,7 +260,7 @@ public partial class App : System.Windows.Application
         });
         menu.Items.Add("退出", null, (_, _) => Dispatcher.Invoke(Shutdown));
 
-        var hideDesktopIconsItem = new Forms.ToolStripMenuItem("隐藏桌面图标")
+        var hideDesktopIconsItem = new Forms.ToolStripMenuItem("使用虚拟桌面")
         {
             CheckOnClick = true,
             Checked = config.HideNativeDesktopIcons
@@ -209,10 +272,13 @@ public partial class App : System.Windows.Application
                 config.HideNativeDesktopIcons = hideDesktopIconsItem.Checked;
                 if (config.HideNativeDesktopIcons)
                 {
-                    HideNativeDesktopIcons();
+                    config.HideNativeDesktopIcons = EnterVirtualDesktopMode(window, config);
+                    hideDesktopIconsItem.Checked = config.HideNativeDesktopIcons;
                 }
                 else
                 {
+                    ExportVirtualDesktopLayout(window);
+                    window.SetVirtualDesktopActive(false);
                     RestoreNativeDesktopIcons();
                 }
 
@@ -287,10 +353,12 @@ public partial class App : System.Windows.Application
             config.HideNativeDesktopIcons = !visible;
             if (config.HideNativeDesktopIcons)
             {
-                HideNativeDesktopIcons();
+                config.HideNativeDesktopIcons = EnterVirtualDesktopMode(window, config);
             }
             else
             {
+                ExportVirtualDesktopLayout(window);
+                window.SetVirtualDesktopActive(false);
                 RestoreNativeDesktopIcons();
             }
 
@@ -356,13 +424,102 @@ public partial class App : System.Windows.Application
         ApplyHiddenNativeDesktopIcons();
     }
 
+    private bool EnterVirtualDesktopMode(
+        MainWindow window,
+        AppConfig config,
+        bool synchronizeLayout = true)
+    {
+        if (synchronizeLayout &&
+            window.DataContext is MainViewModel viewModel &&
+            _desktopLayoutSync is not null)
+        {
+            var backupAvailable =
+                config.NativeDesktopLayout.InitialImportCompleted ||
+                _configStore?.EnsureNativeLayoutImportBackup() == true;
+            var syncResult = _desktopLayoutSync.SynchronizeEnteringVirtualDesktop(
+                viewModel,
+                new MonitorLayoutService().GetCurrentLayout(),
+                backupAvailable);
+            WriteStartupTrace($"Enter native desktop layout sync status={syncResult.Status}");
+            if (syncResult.Changed)
+            {
+                window.RequestSave();
+            }
+            window.RefreshNativeDesktopItemImages();
+        }
+
+        _desktopIconRecovery.Enable();
+        _desktopIconRecoveryTimer.Start();
+        var nativeIconsHidden = TryApplyHiddenNativeDesktopIcons();
+        var state = DesktopPresentationPolicy.Resolve(
+            virtualDesktopRequested: true,
+            nativeIconsHidden);
+        window.SetVirtualDesktopActive(state.ShowVirtualDesktop);
+        if (state.ShowVirtualDesktop)
+        {
+            return true;
+        }
+
+        RestoreNativeDesktopIcons();
+        window.SetVirtualDesktopActive(false);
+        return false;
+    }
+
+    private void ApplyDesktopPresentationMode(
+        MainWindow window,
+        AppConfig config,
+        bool synchronizeLayout = true)
+    {
+        if (config.HideNativeDesktopIcons)
+        {
+            WriteStartupTrace("Enter virtual desktop mode");
+            config.HideNativeDesktopIcons = EnterVirtualDesktopMode(
+                window,
+                config,
+                synchronizeLayout);
+            return;
+        }
+
+        var state = DesktopPresentationPolicy.Resolve(
+            virtualDesktopRequested: false,
+            nativeIconsHidden: false);
+        window.SetVirtualDesktopActive(state.ShowVirtualDesktop);
+        RestoreNativeDesktopIcons();
+    }
+
+    private void ExportVirtualDesktopLayout(MainWindow window)
+    {
+        if (window.DataContext is not MainViewModel viewModel ||
+            _desktopLayoutSync is null)
+        {
+            return;
+        }
+
+        var syncResult = _desktopLayoutSync.ExportVirtualDesktop(
+            viewModel,
+            new MonitorLayoutService().GetCurrentLayout());
+        WriteStartupTrace($"Leave native desktop layout sync status={syncResult.Status}");
+        if (syncResult.Changed)
+        {
+            window.RequestSave();
+        }
+    }
+
     private void ApplyHiddenNativeDesktopIcons()
+    {
+        TryApplyHiddenNativeDesktopIcons();
+    }
+
+    private bool TryApplyHiddenNativeDesktopIcons()
     {
         if (_desktopIconVisibility.TrySetVisible(false))
         {
             _desktopIconSessionGuard.MarkHidden();
             EnsureDesktopIconCrashRecoveryStarted();
+            return true;
         }
+
+        return false;
     }
 
     private void EnsureDesktopIconCrashRecoveryStarted()

@@ -97,11 +97,13 @@
                 </Grid>
             </Border>
 
-            <ScrollViewer Grid.Row="1"
+            <ScrollViewer x:Name="ContentScrollViewer"
+                          Grid.Row="1"
                           Visibility="{Binding Collapsed, Converter={StaticResource InverseBooleanToVisibilityConverter}}"
                           Padding="7,7,5,5"
                           MouseLeftButtonDown="OnFenceContentMouseLeftButtonDown"
-                          VerticalScrollBarVisibility="Auto"
+                          SizeChanged="OnContentScrollViewerSizeChanged"
+                          VerticalScrollBarVisibility="Hidden"
                           HorizontalScrollBarVisibility="Disabled">
                 <ItemsControl ItemsSource="{Binding Items}">
                     <ItemsControl.ItemsPanel>

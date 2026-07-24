@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -20,14 +22,129 @@ public partial class FenceControl : System.Windows.Controls.UserControl
     private FenceDragSession? _resizeSession;
     private FenceViewModel? _resizeFence;
     private MainWindow? _resizeWindow;
+    private System.Windows.Point _resizePointerStart;
+    private FenceViewModel? _observedFence;
+    private bool _scrollBarEvaluationPending;
 
     public FenceControl()
     {
         InitializeComponent();
+        Loaded += OnFenceControlLoaded;
+        Unloaded += OnFenceControlUnloaded;
+        DataContextChanged += OnFenceControlDataContextChanged;
         AddHandler(
             PreviewMouseRightButtonUpEvent,
             new MouseButtonEventHandler(OnFenceMouseRightButtonUp),
             handledEventsToo: true);
+    }
+
+    private void OnFenceControlLoaded(object sender, RoutedEventArgs e)
+    {
+        ObserveFence(DataContext as FenceViewModel);
+        ScheduleScrollBarEvaluation();
+    }
+
+    private void OnFenceControlUnloaded(object sender, RoutedEventArgs e)
+    {
+        ObserveFence(null);
+    }
+
+    private void OnFenceControlDataContextChanged(
+        object sender,
+        DependencyPropertyChangedEventArgs e)
+    {
+        if (IsLoaded)
+        {
+            ObserveFence(e.NewValue as FenceViewModel);
+        }
+    }
+
+    private void ObserveFence(FenceViewModel? fence)
+    {
+        if (ReferenceEquals(_observedFence, fence))
+        {
+            return;
+        }
+
+        if (_observedFence is not null)
+        {
+            _observedFence.PropertyChanged -= OnObservedFencePropertyChanged;
+            _observedFence.Items.CollectionChanged -= OnObservedFenceItemsChanged;
+        }
+
+        _observedFence = fence;
+        if (_observedFence is not null)
+        {
+            _observedFence.PropertyChanged += OnObservedFencePropertyChanged;
+            _observedFence.Items.CollectionChanged += OnObservedFenceItemsChanged;
+        }
+
+        ScheduleScrollBarEvaluation();
+    }
+
+    private void OnObservedFenceItemsChanged(object? sender, NotifyCollectionChangedEventArgs e)
+    {
+        ScheduleScrollBarEvaluation();
+    }
+
+    private void OnObservedFencePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(FenceViewModel.Width) or
+            nameof(FenceViewModel.Height) or
+            nameof(FenceViewModel.ItemWidth) or
+            nameof(FenceViewModel.ItemMinHeight) or
+            nameof(FenceViewModel.IconPixels) or
+            nameof(FenceViewModel.ShowLabels) or
+            nameof(FenceViewModel.ViewMode) or
+            nameof(FenceViewModel.Collapsed))
+        {
+            ScheduleScrollBarEvaluation();
+        }
+    }
+
+    private void OnContentScrollViewerSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        ScheduleScrollBarEvaluation();
+    }
+
+    private void ScheduleScrollBarEvaluation()
+    {
+        if (!IsLoaded ||
+            _scrollBarEvaluationPending)
+        {
+            return;
+        }
+
+        _scrollBarEvaluationPending = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            _scrollBarEvaluationPending = false;
+            if (!IsLoaded)
+            {
+                return;
+            }
+
+            var fence = DataContext as FenceViewModel;
+            var padding = ContentScrollViewer.Padding;
+            var showScrollBar = fence is not null &&
+                !fence.Collapsed &&
+                FenceScrollBarPolicy.ShouldShowVerticalScrollBar(
+                    fence.Items.Count,
+                    ContentScrollViewer.ActualWidth - padding.Left - padding.Right,
+                    ContentScrollViewer.ActualHeight - padding.Top - padding.Bottom,
+                    fence.ItemWidth,
+                    fence.ItemMinHeight,
+                    fence.IconPixels,
+                    fence.ShowLabels,
+                    fence.ViewMode);
+            ContentScrollViewer.VerticalScrollBarVisibility = showScrollBar
+                ? ScrollBarVisibility.Visible
+                : ScrollBarVisibility.Hidden;
+            if (!showScrollBar)
+            {
+                ContentScrollViewer.ScrollToTop();
+            }
+        }, System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnTitleMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -193,6 +310,27 @@ public partial class FenceControl : System.Windows.Controls.UserControl
             return;
         }
 
+        var window = Window.GetWindow(this) as MainWindow;
+        if (TryGetDraggedVirtualDesktopItem(e, out var desktopItemId))
+        {
+            var moved = window?.MoveDesktopItemToFence(fence, desktopItemId) == true;
+            e.Effects = moved
+                ? System.Windows.DragDropEffects.Move
+                : System.Windows.DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        if (TryGetDraggedFenceItem(e, out sourceFenceId, out sourceItemId))
+        {
+            var moved = window?.MoveFenceItemToFence(sourceFenceId, sourceItemId, fence) == true;
+            e.Effects = moved
+                ? System.Windows.DragDropEffects.Move
+                : System.Windows.DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
         var isInternalDrag = FenceDragData.TryGetInternalPath(e.Data, out var internalPath);
         var paths = e.Data.GetData(System.Windows.DataFormats.FileDrop) as string[] ??
             (isInternalDrag ? [internalPath] : null);
@@ -203,13 +341,13 @@ public partial class FenceControl : System.Windows.Controls.UserControl
 
         foreach (var path in paths)
         {
-            fence.AddItem(path);
+            var item = fence.AddItem(path);
+            window?.RefreshFenceItemImage(fence, item);
             RemoveVirtualDesktopItemIfNeeded(path);
         }
 
         var isMoveDrag = isInternalDrag;
-        MoveFromSourceFenceIfNeeded(e, fence);
-        (Window.GetWindow(this) as MainWindow)?.RequestSave();
+        window?.RequestSave();
         e.Effects = isMoveDrag ? System.Windows.DragDropEffects.Move : System.Windows.DragDropEffects.Copy;
         e.Handled = true;
     }
@@ -232,7 +370,7 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         {
             _suppressNextClick = true;
             _dragItem = null;
-            _launcher.Open(item.Path);
+            _launcher.Open(item.ShellIdentity, new System.Windows.Interop.WindowInteropHelper(Window.GetWindow(this)).Handle);
             e.Handled = true;
             return;
         }
@@ -427,19 +565,20 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         _resizeSession = new FenceDragSession(
             new FenceBounds(fence.CanvasX, fence.CanvasY, fence.Width, fence.Height),
             FenceSnapMode.Resize);
+        _resizePointerStart = Mouse.GetPosition(window);
         CompositionTarget.Rendering += OnResizeRendering;
     }
 
     private void OnResizeDragDelta(object sender, DragDeltaEventArgs e)
     {
-        if (_resizeSession is { } session)
+        if (_resizeSession is { } session && _resizeWindow is { } window)
         {
-            var latest = session.LatestBounds;
-            session.Update(latest with
-            {
-                Width = latest.Width + e.HorizontalChange,
-                Height = latest.Height + e.VerticalChange
-            });
+            var current = Mouse.GetPosition(window);
+            session.UpdateResizeFromPointer(
+                _resizePointerStart.X,
+                _resizePointerStart.Y,
+                current.X,
+                current.Y);
         }
     }
 
@@ -496,18 +635,6 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         window.RequestSave();
     }
 
-    private void MoveFromSourceFenceIfNeeded(System.Windows.DragEventArgs e, FenceViewModel targetFence)
-    {
-        if (!TryGetDraggedFenceItem(e, out var sourceFenceId, out var sourceItemId) ||
-            sourceFenceId == targetFence.Id ||
-            Window.GetWindow(this) is not MainWindow { DataContext: MainViewModel mainViewModel })
-        {
-            return;
-        }
-
-        mainViewModel.RemoveItem(sourceFenceId, sourceItemId);
-    }
-
     private void RemoveVirtualDesktopItemIfNeeded(string path)
     {
         if (Window.GetWindow(this) is MainWindow { DataContext: MainViewModel mainViewModel })
@@ -529,6 +656,14 @@ public partial class FenceControl : System.Windows.Controls.UserControl
         sourceFenceId = e.Data.GetData(FenceDragData.SourceFenceIdFormat) as string ?? string.Empty;
         sourceItemId = e.Data.GetData(FenceDragData.SourceItemIdFormat) as string ?? string.Empty;
         return sourceFenceId.Length > 0 && sourceItemId.Length > 0;
+    }
+
+    private static bool TryGetDraggedVirtualDesktopItem(
+        System.Windows.DragEventArgs e,
+        out string itemId)
+    {
+        itemId = e.Data.GetData(FenceDragData.VirtualDesktopItemIdFormat) as string ?? string.Empty;
+        return itemId.Length > 0;
     }
 
     private static object? FindAncestor<T>(DependencyObject? source)

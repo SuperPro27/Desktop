@@ -25,6 +25,30 @@ public sealed class ConfigStore
         return new ConfigStore(Path.Combine(appData, "DesktopBeautifier", "config.json"));
     }
 
+    public string NativeLayoutImportBackupPath => _configPath + ".pre-native-layout-import.bak";
+
+    public bool EnsureNativeLayoutImportBackup()
+    {
+        try
+        {
+            if (!File.Exists(_configPath) || File.Exists(NativeLayoutImportBackupPath))
+            {
+                return File.Exists(NativeLayoutImportBackupPath);
+            }
+
+            File.Copy(_configPath, NativeLayoutImportBackupPath, overwrite: false);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     public async Task<AppConfig> LoadAsync(CancellationToken cancellationToken = default)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
@@ -54,7 +78,10 @@ public sealed class ConfigStore
                 try
                 {
                     var result = await LoadFromPathAsync(backupPath, cancellationToken);
-                    await SaveAsync(result.Config, cancellationToken);
+                    await SaveInternalAsync(
+                        result.Config,
+                        preserveExistingAsBackup: false,
+                        cancellationToken);
                     return result.Config;
                 }
                 catch (Exception backupEx) when (backupEx is IOException or JsonException or NotSupportedException)
@@ -63,12 +90,23 @@ public sealed class ConfigStore
             }
 
             var defaultConfig = AppConfig.CreateDefault();
-            await SaveAsync(defaultConfig, cancellationToken);
+            await SaveInternalAsync(
+                defaultConfig,
+                preserveExistingAsBackup: false,
+                cancellationToken);
             return defaultConfig;
         }
     }
 
     public async Task SaveAsync(AppConfig config, CancellationToken cancellationToken = default)
+    {
+        await SaveInternalAsync(config, preserveExistingAsBackup: true, cancellationToken);
+    }
+
+    private async Task SaveInternalAsync(
+        AppConfig config,
+        bool preserveExistingAsBackup,
+        CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(_configPath)!);
         var tempPath = _configPath + ".tmp";
@@ -79,8 +117,17 @@ public sealed class ConfigStore
                 await JsonSerializer.SerializeAsync(stream, config, JsonOptions, cancellationToken);
             }
 
-            File.Copy(tempPath, _configPath, overwrite: true);
-            File.Copy(_configPath, GetBackupPath(), overwrite: true);
+            var backupPath = GetBackupPath();
+            if (preserveExistingAsBackup && File.Exists(_configPath))
+            {
+                File.Copy(_configPath, backupPath, overwrite: true);
+            }
+
+            File.Move(tempPath, _configPath, overwrite: true);
+            if (!File.Exists(backupPath))
+            {
+                File.Copy(_configPath, backupPath, overwrite: true);
+            }
         }
         finally
         {

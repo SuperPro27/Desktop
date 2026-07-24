@@ -22,7 +22,11 @@ public sealed class FenceItemImageConverter : IMultiValueConverter
         return ResolveImageSource(coverImagePath, itemPath, viewMode);
     }
 
-    public static ImageSource? ResolveImageSource(string? coverImagePath, string? itemPath, string? viewMode)
+    public static ImageSource? ResolveImageSource(
+        string? coverImagePath,
+        string? itemPath,
+        string? viewMode,
+        int desiredPixels = 128)
     {
         if (!string.IsNullOrWhiteSpace(coverImagePath) && File.Exists(coverImagePath))
         {
@@ -43,7 +47,7 @@ public sealed class FenceItemImageConverter : IMultiValueConverter
             }
         }
 
-        return PathIconConverter.LoadImageSource(itemPath ?? string.Empty);
+        return PathIconConverter.LoadImageSource(itemPath ?? string.Empty, desiredPixels);
     }
 
     public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture)

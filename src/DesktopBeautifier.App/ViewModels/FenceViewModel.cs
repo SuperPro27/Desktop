@@ -14,6 +14,9 @@ public sealed class FenceViewModel : INotifyPropertyChanged
     private double _canvasY;
     private double _width;
     private double _height;
+    private double _nativeIconPixels = 48;
+    private double _nativeItemWidth = 86;
+    private double _nativeItemMinHeight = 100;
 
     public FenceViewModel(FenceConfig config)
     {
@@ -22,6 +25,10 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         _canvasY = config.Y;
         _width = config.Width;
         _height = config.Height;
+        foreach (var item in config.Items)
+        {
+            ShellItemIdentityComparer.Ensure(item);
+        }
         NormalizeDisplayNames();
         Items = new ObservableCollection<FenceItemConfig>(_config.Items);
     }
@@ -152,9 +159,8 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         }
     }
 
-    public int IconPixels => ViewMode switch
+    public double IconPixels => ViewMode switch
     {
-        "compact" => 32,
         "cover-card" => IconSize switch
         {
             "small" => 64,
@@ -167,17 +173,11 @@ public sealed class FenceViewModel : INotifyPropertyChanged
             "large" => 80,
             _ => 64
         },
-        _ => IconSize switch
-        {
-            "small" => 32,
-            "large" => 64,
-            _ => 48
-        }
+        _ => _nativeIconPixels
     };
 
     public double ItemWidth => ViewMode switch
     {
-        "compact" => 64,
         "cover-card" => IconSize switch
         {
             "small" => 112,
@@ -190,17 +190,11 @@ public sealed class FenceViewModel : INotifyPropertyChanged
             "large" => 220,
             _ => 188
         },
-        _ => IconSize switch
-        {
-            "small" => 72,
-            "large" => 108,
-            _ => 86
-        }
+        _ => _nativeItemWidth
     };
 
     public double ItemMinHeight => ViewMode switch
     {
-        "compact" => 58,
         "cover-card" => IconSize switch
         {
             "small" => 108,
@@ -213,7 +207,7 @@ public sealed class FenceViewModel : INotifyPropertyChanged
             "large" => 102,
             _ => 86
         },
-        _ => 76
+        _ => _nativeItemMinHeight
     };
 
     public bool ShowLabels
@@ -291,6 +285,31 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         IconSize = size;
     }
 
+    public void SetNativeDesktopMetrics(
+        double iconPixels,
+        double itemWidth,
+        double itemMinHeight)
+    {
+        var normalizedIconPixels = Math.Max(16, iconPixels);
+        var normalizedItemWidth = Math.Max(normalizedIconPixels + 8, itemWidth);
+        var normalizedItemMinHeight = Math.Max(normalizedIconPixels + 28, itemMinHeight);
+        var changed =
+            Math.Abs(_nativeIconPixels - normalizedIconPixels) >= 0.1 ||
+            Math.Abs(_nativeItemWidth - normalizedItemWidth) >= 0.1 ||
+            Math.Abs(_nativeItemMinHeight - normalizedItemMinHeight) >= 0.1;
+        if (!changed)
+        {
+            return;
+        }
+
+        _nativeIconPixels = normalizedIconPixels;
+        _nativeItemWidth = normalizedItemWidth;
+        _nativeItemMinHeight = normalizedItemMinHeight;
+        OnPropertyChanged(nameof(IconPixels));
+        OnPropertyChanged(nameof(ItemWidth));
+        OnPropertyChanged(nameof(ItemMinHeight));
+    }
+
     public void SetViewMode(string mode)
     {
         if (mode is not ("grid" or "compact" or "cover-card" or "wide-card"))
@@ -346,11 +365,14 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         ApplySort();
     }
 
-    public void AddItem(string path)
+    public FenceItemConfig AddItem(string path)
     {
-        if (Items.Any(item => string.Equals(item.Path, path, StringComparison.OrdinalIgnoreCase)))
+        var identity = ShellItemIdentity.FromFileSystemPath(path);
+        var existing = Items.FirstOrDefault(item =>
+            ShellItemIdentityComparer.Equals(item.ShellIdentity, identity));
+        if (existing is not null)
         {
-            return;
+            return existing;
         }
 
         var item = new FenceItemConfig
@@ -358,8 +380,22 @@ public sealed class FenceViewModel : INotifyPropertyChanged
             Id = Guid.NewGuid().ToString("N"),
             Kind = Directory.Exists(path) ? "folder" : "file",
             Path = path,
+            ShellIdentity = identity,
             DisplayName = DesktopItemNames.FromPath(path)
         };
+
+        TryAddItem(item);
+        return item;
+    }
+
+    public bool TryAddItem(FenceItemConfig item)
+    {
+        ShellItemIdentityComparer.Ensure(item);
+        if (Items.Any(candidate =>
+            ShellItemIdentityComparer.Equals(candidate.ShellIdentity, item.ShellIdentity)))
+        {
+            return false;
+        }
 
         _config.Items.Add(item);
         Items.Add(item);
@@ -368,6 +404,8 @@ public sealed class FenceViewModel : INotifyPropertyChanged
         {
             ApplySort();
         }
+
+        return true;
     }
 
     public bool RemoveItem(string itemId)

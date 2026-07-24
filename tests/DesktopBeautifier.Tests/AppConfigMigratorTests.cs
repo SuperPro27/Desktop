@@ -83,7 +83,7 @@ public sealed class AppConfigMigratorTests
         var changed = AppConfigMigrator.Migrate(config);
 
         Assert.True(changed);
-        Assert.Equal(4, config.Version);
+        Assert.Equal(8, config.Version);
         Assert.Empty(config.MonitorLayout.WorkAreas);
         Assert.Equal(125, config.Fences[0].X);
         Assert.Equal(80, config.Fences[0].Y);

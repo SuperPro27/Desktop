@@ -111,6 +111,86 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void MoveDesktopItemToFence_PreservesRuntimeIconAndMovesSameItemAtomically()
+    {
+        var icon = new System.Windows.Media.DrawingImage();
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file",
+            IconSource = icon
+        };
+        var config = new AppConfig
+        {
+            Fences = [new FenceConfig { Id = "target" }]
+        };
+        var vm = new MainViewModel(config, [desktopItem]);
+
+        var moved = vm.MoveDesktopItemToFence("target", "virtual", out var targetItem);
+
+        Assert.True(moved);
+        Assert.Empty(vm.DesktopItems);
+        var movedItem = Assert.IsType<FenceItemConfig>(targetItem);
+        Assert.Same(desktopItem, movedItem);
+        Assert.Same(icon, movedItem.IconSource);
+        Assert.Same(desktopItem, Assert.Single(vm.Fences[0].Items));
+        Assert.Same(desktopItem, Assert.Single(config.Fences[0].Items));
+    }
+
+    [Fact]
+    public void MoveDesktopItemToFence_WhenTargetDoesNotExist_KeepsDesktopItem()
+    {
+        var desktopItem = new FenceItemConfig
+        {
+            Id = "virtual",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file"
+        };
+        var vm = new MainViewModel(new AppConfig(), [desktopItem]);
+
+        var moved = vm.MoveDesktopItemToFence("missing", "virtual", out var targetItem);
+
+        Assert.False(moved);
+        Assert.Null(targetItem);
+        Assert.Same(desktopItem, Assert.Single(vm.DesktopItems));
+    }
+
+    [Fact]
+    public void MoveFenceItemToFence_PreservesRuntimeIconAndRemovesSourceAfterTargetAccepts()
+    {
+        var icon = new System.Windows.Media.DrawingImage();
+        var sourceItem = new FenceItemConfig
+        {
+            Id = "item",
+            Path = "C:/Users/name/Desktop/Fork.lnk",
+            DisplayName = "Fork",
+            Kind = "file",
+            IconSource = icon
+        };
+        var config = new AppConfig
+        {
+            Fences =
+            [
+                new FenceConfig { Id = "source", Items = [sourceItem] },
+                new FenceConfig { Id = "target" }
+            ]
+        };
+        var vm = new MainViewModel(config);
+
+        var moved = vm.MoveFenceItemToFence("source", "item", "target", out var targetItem);
+
+        Assert.True(moved);
+        Assert.Empty(vm.Fences[0].Items);
+        var movedItem = Assert.IsType<FenceItemConfig>(targetItem);
+        Assert.Same(sourceItem, movedItem);
+        Assert.Same(icon, movedItem.IconSource);
+        Assert.Same(sourceItem, Assert.Single(vm.Fences[1].Items));
+    }
+
+    [Fact]
     public void RemoveItemByPath_RemovesMatchingVirtualAndFenceItems()
     {
         var config = new AppConfig
@@ -410,6 +490,10 @@ public sealed class MainViewModelTests
     {
         var config = new AppConfig
         {
+            NativeDesktopLayout = new NativeDesktopLayoutConfig
+            {
+                AutoArrangeLooseDesktopIcons = false
+            },
             Fences =
             [
                 new FenceConfig
@@ -451,6 +535,7 @@ public sealed class MainViewModelTests
     public void MoveDesktopItem_WithCanvasBounds_RepositionsExistingVirtualDesktopItem()
     {
         var config = new AppConfig();
+        config.NativeDesktopLayout.AutoArrangeLooseDesktopIcons = false;
         var item = new FenceItemConfig
         {
             Id = "virtual",
@@ -688,7 +773,7 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
-    public void ApplyDesktopLayout_WhenSavedPrimaryStillExistsButCurrentPrimaryChanges_DoesNotPersistTemporaryPrimary()
+    public void ApplyDesktopLayout_WhenStableTopologyChangesPrimary_PersistsCurrentPrimary()
     {
         var config = new AppConfig
         {
@@ -733,14 +818,14 @@ public sealed class MainViewModelTests
 
         var changed = vm.ApplyDesktopLayout(temporaryLayout);
 
-        Assert.False(changed);
-        Assert.Equal("primary", config.MonitorLayout.PrimaryMonitorId);
+        Assert.True(changed);
+        Assert.Equal("left", config.MonitorLayout.PrimaryMonitorId);
         Assert.Equal(3, config.MonitorLayout.WorkAreas.Count);
         Assert.Equal("primary", config.Fences[0].MonitorId);
-        Assert.Equal("primary", vm.DesktopItems[0].MonitorId);
+        Assert.Equal("left", vm.DesktopItems[0].MonitorId);
         Assert.Equal(1360, vm.Fences[0].CanvasX);
-        Assert.Equal(1308, vm.DesktopItems[0].CanvasX);
-        Assert.Empty(config.DesktopItemLayouts);
+        Assert.Equal(28, vm.DesktopItems[0].CanvasX);
+        Assert.Single(config.DesktopItemLayouts);
     }
 
     [Fact]
@@ -1373,6 +1458,136 @@ public sealed class MainViewModelTests
         Assert.Equal(140, vm.DesktopItems[3].CanvasY);
         Assert.Equal(468, vm.DesktopItems[4].CanvasX);
         Assert.Equal(28, vm.DesktopItems[4].CanvasY);
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_HighDpiLargeItemSet_DoesNotCollapseItemsAtBottom()
+    {
+        var config = new AppConfig();
+        var items = Enumerable.Range(0, 80)
+            .Select(index => new FenceItemConfig
+            {
+                Id = $"item-{index}",
+                Kind = "file",
+                Path = $"C:/Users/name/Desktop/App-{index}.lnk",
+                DisplayName = $"App {index}"
+            })
+            .ToList();
+        var vm = new MainViewModel(config, items);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 3840, 2070, 1.5)
+        ]);
+
+        vm.ApplyDesktopLayout(layout);
+
+        var positions = vm.DesktopItems
+            .Select(item => (item.CanvasX, item.CanvasY))
+            .ToList();
+        Assert.Equal(positions.Count, positions.Distinct().Count());
+        Assert.All(vm.DesktopItems, item =>
+        {
+            Assert.True(item.CanvasX >= 0);
+            Assert.True(item.CanvasY >= 0);
+            Assert.True(item.CanvasX + item.Width <= 2560.1);
+            Assert.True(item.CanvasY + item.Height <= 1380.1);
+        });
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_RepairsLegacyPhysicalPixelPositionStoredAsDip()
+    {
+        var path = "C:/Users/name/Desktop/App.lnk";
+        var config = new AppConfig
+        {
+            DesktopItemLayouts =
+            [
+                new DesktopItemLayoutConfig
+                {
+                    Path = path,
+                    ShellIdentity = ShellItemIdentity.FromFileSystemPath(path),
+                    MonitorId = "primary",
+                    X = 28,
+                    Y = 1900,
+                    Width = 86,
+                    Height = 100
+                }
+            ]
+        };
+        var vm = new MainViewModel(
+            config,
+            [
+                new FenceItemConfig
+                {
+                    Id = "item-1",
+                    Kind = "file",
+                    Path = path,
+                    ShellIdentity = ShellItemIdentity.FromFileSystemPath(path),
+                    DisplayName = "App"
+                }
+            ]);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 3840, 2070, 1.5)
+        ]);
+
+        vm.ApplyDesktopLayout(layout);
+
+        Assert.Equal(28, vm.DesktopItems[0].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[0].CanvasY);
+        Assert.Equal(28, config.DesktopItemLayouts[0].X);
+        Assert.Equal(28, config.DesktopItemLayouts[0].Y);
+    }
+
+    [Fact]
+    public void ApplyDesktopLayout_WhenLegacyRepairCollidesWithValidItem_MovesOnlyCollisionToFreeCell()
+    {
+        var items = Enumerable.Range(0, 19)
+            .Select(index => new FenceItemConfig
+            {
+                Id = $"item-{index}",
+                Kind = "file",
+                Path = $"C:/Users/name/Desktop/App-{index}.lnk",
+                ShellIdentity = ShellItemIdentity.FromFileSystemPath(
+                    $"C:/Users/name/Desktop/App-{index}.lnk"),
+                DisplayName = $"App {index}"
+            })
+            .ToList();
+        var config = new AppConfig
+        {
+            DesktopItemLayouts = items
+                .Select((item, index) => new DesktopItemLayoutConfig
+                {
+                    Path = item.Path,
+                    ShellIdentity = item.ShellIdentity.Clone(),
+                    MonitorId = "primary",
+                    X = 28 + index / 18 * 94,
+                    Y = 28 + index % 18 * 112,
+                    Width = 86,
+                    Height = 100
+                })
+                .ToList()
+        };
+        var vm = new MainViewModel(config, items);
+        var layout = MonitorLayoutService.CreateLayout(
+        [
+            new MonitorWorkArea("primary", true, 0, 0, 3840, 2070, 1.5)
+        ]);
+
+        var changed = vm.ApplyDesktopLayout(layout);
+
+        Assert.True(changed);
+        var positions = vm.DesktopItems
+            .Select(item => (item.CanvasX, item.CanvasY))
+            .ToList();
+        Assert.Equal(positions.Count, positions.Distinct().Count());
+        Assert.Equal(28, vm.DesktopItems[0].CanvasX);
+        Assert.Equal(28, vm.DesktopItems[0].CanvasY);
+        Assert.All(vm.DesktopItems, item =>
+        {
+            Assert.True(item.CanvasX + item.Width <= 2560.1);
+            Assert.True(item.CanvasY + item.Height <= 1380.1);
+        });
     }
 
     [Fact]

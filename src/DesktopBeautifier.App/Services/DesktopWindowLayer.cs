@@ -360,11 +360,6 @@ public sealed class DesktopWindowLayer
             return false;
         }
 
-        if (candidate.ProcessId == Environment.ProcessId)
-        {
-            return false;
-        }
-
         return !IsDesktopClassName(candidate.ClassName) &&
             !TaskbarWindowFinder.IsTaskbarClassName(candidate.ClassName);
     }

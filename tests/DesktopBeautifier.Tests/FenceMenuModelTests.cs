@@ -26,7 +26,7 @@ public sealed class FenceMenuModelTests
             .ToArray();
 
         Assert.Contains("重命名", labels);
-        Assert.Contains("图标显示", labels);
+        Assert.Contains("图标与名称", labels);
         Assert.Contains("视图模式", labels);
         Assert.Contains("排序方式", labels);
         Assert.Contains("新建分区", labels);

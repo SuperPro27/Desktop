@@ -9,7 +9,8 @@ public sealed record ItemImageLoadRequest(
     FenceItemConfig Item,
     string Path,
     string? CoverImagePath,
-    string? ViewMode);
+    string? ViewMode,
+    int DesiredPixels = 128);
 
 public sealed class ItemImageLoadService : IDisposable
 {
@@ -28,7 +29,8 @@ public sealed class ItemImageLoadService : IDisposable
         _resolver = resolver ?? (request => FenceItemImageConverter.ResolveImageSource(
             request.CoverImagePath,
             request.Path,
-            request.ViewMode));
+            request.ViewMode,
+            request.DesiredPixels));
         _workers = Enumerable.Range(1, workerCount)
             .Select(CreateWorker)
             .ToArray();

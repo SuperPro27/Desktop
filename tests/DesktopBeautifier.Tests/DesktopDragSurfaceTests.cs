@@ -24,6 +24,25 @@ public sealed class DesktopDragSurfaceTests
     }
 
     [Fact]
+    public void MainWindowXaml_StretchesFenceLayerAcrossDesktopSurface()
+    {
+        var document = XDocument.Load(Path.Combine(
+            FindRepoRoot(),
+            "src",
+            "DesktopBeautifier.App",
+            "MainWindow.xaml"));
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var fenceLayer = Assert.Single(document
+            .Descendants()
+            .Where(element => (string?)element.Attribute(x + "Name") == "DesktopFences"));
+
+        Assert.Equal("0", (string?)fenceLayer.Attribute("Canvas.Left"));
+        Assert.Equal("0", (string?)fenceLayer.Attribute("Canvas.Top"));
+        Assert.Equal("{Binding ActualWidth, ElementName=DesktopSurface}", (string?)fenceLayer.Attribute("Width"));
+        Assert.Equal("{Binding ActualHeight, ElementName=DesktopSurface}", (string?)fenceLayer.Attribute("Height"));
+    }
+
+    [Fact]
     public void GetBrush_ReturnsHitTestableBrushWhenHitTestingIsDisabled()
     {
         var brush = Assert.IsType<System.Windows.Media.SolidColorBrush>(

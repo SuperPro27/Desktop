@@ -220,6 +220,89 @@ public sealed class FenceSnapServiceTests
     }
 
     [Fact]
+    public void AdjustWithGuides_ResizeModeSelectsNearestEdgeIndependentOfEnumerationOrder()
+    {
+        var requested = new FenceBounds(100, 100, 396, 240);
+        var near = new FenceBounds(500, 500, 200, 160);
+        var far = new FenceBounds(490, 500, 200, 160);
+
+        var first = FenceSnapService.AdjustWithGuides(
+            requested,
+            1200,
+            900,
+            [far, near],
+            mode: FenceSnapMode.Resize);
+        var second = FenceSnapService.AdjustWithGuides(
+            requested,
+            1200,
+            900,
+            [near, far],
+            mode: FenceSnapMode.Resize);
+
+        Assert.Equal(400, first.Bounds.Width);
+        Assert.Equal(first.Bounds, second.Bounds);
+    }
+
+    [Fact]
+    public void AdjustWithGuides_ResizeModeKeepsSnapUntilReleaseThresholdIsCrossed()
+    {
+        var state = new FenceSnapState();
+        var sibling = new FenceBounds(500, 500, 200, 160);
+
+        var snapped = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(100, 100, 394, 240),
+            1200,
+            900,
+            [sibling],
+            mode: FenceSnapMode.Resize,
+            state: state);
+        var held = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(100, 100, 412, 240),
+            1200,
+            900,
+            [sibling],
+            mode: FenceSnapMode.Resize,
+            state: state);
+        var released = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(100, 100, 422, 240),
+            1200,
+            900,
+            [sibling],
+            mode: FenceSnapMode.Resize,
+            state: state);
+
+        Assert.Equal(400, snapped.Bounds.Width);
+        Assert.Equal(400, held.Bounds.Width);
+        Assert.Equal(422, released.Bounds.Width);
+    }
+
+    [Fact]
+    public void AdjustWithGuides_ResizeModeDoesNotLockMinimumSize()
+    {
+        var state = new FenceSnapState();
+
+        var minimum = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(100, 100, 180, 100),
+            1200,
+            900,
+            [],
+            mode: FenceSnapMode.Resize,
+            state: state);
+        var expanded = FenceSnapService.AdjustWithGuides(
+            new FenceBounds(100, 100, 230, 130),
+            1200,
+            900,
+            [],
+            mode: FenceSnapMode.Resize,
+            state: state);
+
+        Assert.Equal(220, minimum.Bounds.Width);
+        Assert.Equal(120, minimum.Bounds.Height);
+        Assert.Equal(230, expanded.Bounds.Width);
+        Assert.Equal(130, expanded.Bounds.Height);
+    }
+
+    [Fact]
     public void Adjust_ClampsResizeToMinimumAndDesktopBounds()
     {
         var bounds = FenceSnapService.Adjust(

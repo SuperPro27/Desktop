@@ -11,7 +11,9 @@ public sealed record MonitorWorkArea(
     double Y,
     double Width,
     double Height,
-    double DpiScale = 1)
+    double DpiScale = 1,
+    string RuntimeDeviceName = "",
+    string IdentitySource = "configured")
 {
     public double Right => X + Width;
     public double Bottom => Y + Height;
@@ -51,6 +53,12 @@ public sealed class MonitorLayoutService : IMonitorTopologyProvider
     private const double DefaultFenceY = 80;
     private const double DefaultFenceWidth = 360;
     private const double DefaultFenceHeight = 240;
+    private readonly IMonitorIdentityProvider _identityProvider;
+
+    public MonitorLayoutService(IMonitorIdentityProvider? identityProvider = null)
+    {
+        _identityProvider = identityProvider ?? new MonitorIdentityService();
+    }
 
     public DesktopLayout GetCurrentLayout()
     {
@@ -59,12 +67,15 @@ public sealed class MonitorLayoutService : IMonitorTopologyProvider
 
     public DesktopLayout GetSnapshot()
     {
+        var identities = _identityProvider.GetActiveIdentities();
         return CreateLayout(Forms.Screen.AllScreens.Select((screen, index) =>
         {
             var workArea = screen.WorkingArea;
-            var monitorId = string.IsNullOrWhiteSpace(screen.DeviceName)
+            var runtimeDeviceName = string.IsNullOrWhiteSpace(screen.DeviceName)
                 ? $"monitor-{index + 1}"
                 : screen.DeviceName;
+            identities.TryGetValue(runtimeDeviceName, out var identity);
+            var monitorId = identity?.StableId ?? runtimeDeviceName;
             return new MonitorWorkArea(
                 monitorId,
                 screen.Primary,
@@ -72,7 +83,9 @@ public sealed class MonitorLayoutService : IMonitorTopologyProvider
                 workArea.Top,
                 workArea.Width,
                 workArea.Height,
-                GetDpiScale(screen));
+                GetDpiScale(screen),
+                runtimeDeviceName,
+                identity?.IdentitySource ?? "runtime-device-name");
         }));
     }
 
@@ -152,12 +165,22 @@ public sealed class MonitorLayoutService : IMonitorTopologyProvider
     public static void CopyToConfig(DesktopLayout layout, MonitorLayoutConfig config)
     {
         config.PrimaryMonitorId = layout.PrimaryMonitorId;
+        if (layout.WorkAreas.All(area =>
+                !string.Equals(
+                    area.IdentitySource,
+                    "runtime-device-name",
+                    StringComparison.OrdinalIgnoreCase)))
+        {
+            config.IdentityVersion = LegacyMonitorIdentityMigration.CurrentIdentityVersion;
+        }
         config.WorkAreas.Clear();
         foreach (var area in layout.WorkAreas)
         {
             config.WorkAreas.Add(new MonitorWorkAreaConfig
             {
                 MonitorId = area.MonitorId,
+                RuntimeDeviceName = area.RuntimeDeviceName,
+                IdentitySource = area.IdentitySource,
                 X = area.X,
                 Y = area.Y,
                 Width = area.Width,

@@ -185,7 +185,7 @@ public sealed class FenceViewModelTests
     }
 
     [Fact]
-    public void SetIconSize_UpdatesBackingConfigAndIconPixels()
+    public void SetIconSize_GridKeepsNativeIconPixelsAndUpdatesBackingConfig()
     {
         var config = new FenceConfig();
         var vm = new FenceViewModel(config);
@@ -193,12 +193,12 @@ public sealed class FenceViewModelTests
         vm.SetIconSize("large");
 
         Assert.Equal("large", config.IconSize);
-        Assert.Equal(64, vm.IconPixels);
+        Assert.Equal(48, vm.IconPixels);
     }
 
     [Theory]
-    [InlineData("grid", 86, 48, 76)]
-    [InlineData("compact", 64, 32, 58)]
+    [InlineData("grid", 86, 48, 100)]
+    [InlineData("compact", 86, 48, 100)]
     [InlineData("cover-card", 132, 72, 122)]
     [InlineData("wide-card", 188, 64, 86)]
     public void SetViewMode_UpdatesMediumItemMetrics(string viewMode, double itemWidth, int iconPixels, double itemMinHeight)
@@ -231,6 +231,24 @@ public sealed class FenceViewModelTests
         Assert.Equal(itemWidth, vm.ItemWidth);
         Assert.Equal(iconPixels, vm.IconPixels);
         Assert.Equal(itemMinHeight, vm.ItemMinHeight);
+    }
+
+    [Fact]
+    public void SetNativeDesktopMetrics_UpdatesGridAndCompactButNotCardSizes()
+    {
+        var vm = new FenceViewModel(new FenceConfig());
+
+        vm.SetNativeDesktopMetrics(40, 74, 88);
+
+        Assert.Equal(40, vm.IconPixels);
+        Assert.Equal(74, vm.ItemWidth);
+        Assert.Equal(88, vm.ItemMinHeight);
+        vm.SetViewMode("compact");
+        Assert.Equal(40, vm.IconPixels);
+        Assert.Equal(74, vm.ItemWidth);
+        vm.SetViewMode("cover-card");
+        Assert.Equal(72, vm.IconPixels);
+        Assert.Equal(132, vm.ItemWidth);
     }
 
     [Fact]
